@@ -8,6 +8,16 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./data/app.db"
+    jwt_secret_key: str = "dev-only-change-me-to-a-long-secret"
+    jwt_algorithm: str = "HS256"
+    jwt_issuer: str = "shop"
+    jwt_audience: str = "shop-api"
+    access_token_minutes: int = 15
+    refresh_token_days: int = 7
+    admin_login: str = "admin"
+    admin_password: str = "admin12345"
+    admin_first_name: str = "Админ"
+    admin_last_name: str = "Магазин"
 
     model_config = SettingsConfigDict(
         env_file=".env",

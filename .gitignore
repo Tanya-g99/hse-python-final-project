@@ -4,3 +4,4 @@ __pycache__/
 .env
 .pytest_cache/
 data/
+.cursor/rules/commit-description.mdc

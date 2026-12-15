@@ -16,6 +16,11 @@ services:
     environment:
       DATABASE_URL: sqlite+aiosqlite:///./data/app.db
       REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: dev-only-change-me-to-a-long-secret
+      ADMIN_LOGIN: admin
+      ADMIN_PASSWORD: admin12345
+      ADMIN_FIRST_NAME: Админ
+      ADMIN_LAST_NAME: Магазин
     volumes:
       - ./data:/app/data
     depends_on:

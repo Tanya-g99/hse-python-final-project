@@ -26,7 +26,14 @@ class User(Base):
     login: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[UserRole] = mapped_column(
-        SqlEnum(UserRole, native_enum=False, length=20, create_constraint=False),
+        # В базе значения admin и user, не имена констант ADMIN и USER
+        SqlEnum(
+            UserRole,
+            native_enum=False,
+            length=20,
+            create_constraint=False,
+            values_callable=lambda roles: [item.value for item in roles],
+        ),
         nullable=False,
     )
     # Один действующий refresh-токен. В базе его хеш, не сама строка
