@@ -1,0 +1,217 @@
+"""Категории и товары"""
+
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.api.deps import require_admin
+from app.db.session import get_db
+from app.models.catalog import Category, Product
+from app.models.user import User
+from app.schemas.catalog import (
+    CategoryIn,
+    CategoryOut,
+    CategoryPage,
+    CategoryUpdate,
+    ProductIn,
+    ProductOut,
+    ProductPage,
+    ProductUpdate,
+)
+
+router = APIRouter(tags=["catalog"])
+
+
+def _product_out(product: Product) -> ProductOut:
+    return ProductOut(
+        id=product.id,
+        category_id=product.category_id,
+        category_name=product.category.name,
+        name=product.name,
+        description=product.description,
+        price=product.price,
+        stock_quantity=product.stock_quantity,
+    )
+
+
+async def _category_or_404(category_id: int, db: AsyncSession) -> Category:
+    category = await db.get(Category, category_id)
+    if category is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Категория не найдена")
+    return category
+
+
+async def _product_or_404(product_id: int, db: AsyncSession) -> Product:
+    product = await db.scalar(
+        select(Product)
+        .where(Product.id == product_id)
+        .options(selectinload(Product.category))
+    )
+    if product is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Товар не найден")
+    return product
+
+
+@router.get("/categories", response_model=CategoryPage)
+async def list_categories(
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=10, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+) -> CategoryPage:
+    total = await db.scalar(select(func.count()).select_from(Category))
+    rows = await db.scalars(
+        select(Category).order_by(Category.id).offset((page - 1) * size).limit(size)
+    )
+    return CategoryPage(items=list(rows), total=total or 0, page=page, size=size)
+
+
+@router.get("/categories/{category_id}", response_model=CategoryOut)
+async def read_category(category_id: int, db: AsyncSession = Depends(get_db)) -> Category:
+    return await _category_or_404(category_id, db)
+
+
+@router.post("/categories", response_model=CategoryOut, status_code=status.HTTP_201_CREATED)
+async def create_category(
+    body: CategoryIn,
+    db: AsyncSession = Depends(get_db),
+    # Создаёт только администратор
+    _: User = Depends(require_admin),
+) -> Category:
+    exists = await db.scalar(select(Category).where(Category.name == body.name))
+    if exists is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Категория уже есть")
+    category = Category(name=body.name)
+    db.add(category)
+    await db.commit()
+    await db.refresh(category)
+    return category
+
+
+@router.patch("/categories/{category_id}", response_model=CategoryOut)
+async def update_category(
+    category_id: int,
+    body: CategoryUpdate,
+    db: AsyncSession = Depends(get_db),
+    # Изменяет только администратор
+    _: User = Depends(require_admin),
+) -> Category:
+    category = await _category_or_404(category_id, db)
+    # Меняем только присланные поля
+    changes = body.model_dump(exclude_unset=True)
+    if "name" in changes:
+        taken = await db.scalar(
+            select(Category).where(Category.name == changes["name"], Category.id != category.id)
+        )
+        if taken is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Категория уже есть")
+        category.name = changes["name"]
+    await db.commit()
+    await db.refresh(category)
+    return category
+
+
+@router.delete("/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_category(
+    category_id: int,
+    db: AsyncSession = Depends(get_db),
+    # Удаляет только администратор
+    _: User = Depends(require_admin),
+) -> None:
+    category = await _category_or_404(category_id, db)
+    await db.delete(category)
+    try:
+        await db.commit()
+    except IntegrityError:
+        # В категории ещё есть товары
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="В категории есть товары",
+        ) from None
+
+
+@router.get("/products", response_model=ProductPage)
+async def list_products(
+    category_id: int | None = None,
+    price_min: Decimal | None = Query(default=None, gt=0),
+    price_max: Decimal | None = Query(default=None, gt=0),
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=10, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+) -> ProductPage:
+    filters = []
+    if category_id is not None:
+        filters.append(Product.category_id == category_id)
+    if price_min is not None:
+        filters.append(Product.price >= price_min)
+    if price_max is not None:
+        filters.append(Product.price <= price_max)
+    total = await db.scalar(select(func.count()).select_from(Product).where(*filters))
+    rows = await db.scalars(
+        select(Product)
+        .where(*filters)
+        .options(selectinload(Product.category))
+        .order_by(Product.id)
+        .offset((page - 1) * size)
+        .limit(size)
+    )
+    return ProductPage(
+        items=[_product_out(item) for item in rows],
+        total=total or 0,
+        page=page,
+        size=size,
+    )
+
+
+@router.get("/products/{product_id}", response_model=ProductOut)
+async def read_product(product_id: int, db: AsyncSession = Depends(get_db)) -> ProductOut:
+    return _product_out(await _product_or_404(product_id, db))
+
+
+@router.post("/products", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
+async def create_product(
+    body: ProductIn,
+    db: AsyncSession = Depends(get_db),
+    # Создаёт только администратор
+    _: User = Depends(require_admin),
+) -> ProductOut:
+    await _category_or_404(body.category_id, db)
+    product = Product(**body.model_dump())
+    db.add(product)
+    await db.commit()
+    return _product_out(await _product_or_404(product.id, db))
+
+
+@router.patch("/products/{product_id}", response_model=ProductOut)
+async def update_product(
+    product_id: int,
+    body: ProductUpdate,
+    db: AsyncSession = Depends(get_db),
+    # Изменяет только администратор
+    _: User = Depends(require_admin),
+) -> ProductOut:
+    product = await _product_or_404(product_id, db)
+    # Меняем только присланные поля
+    changes = body.model_dump(exclude_unset=True)
+    if "category_id" in changes:
+        await _category_or_404(changes["category_id"], db)
+    for field, value in changes.items():
+        setattr(product, field, value)
+    await db.commit()
+    return _product_out(await _product_or_404(product.id, db))
+
+
+@router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_product(
+    product_id: int,
+    db: AsyncSession = Depends(get_db),
+    # Удаляет только администратор
+    _: User = Depends(require_admin),
+) -> None:
+    product = await _product_or_404(product_id, db)
+    await db.delete(product)
+    await db.commit()
