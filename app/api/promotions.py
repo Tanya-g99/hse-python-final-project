@@ -1,6 +1,6 @@
 """Акции"""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
@@ -59,6 +59,17 @@ async def _check_products(product_ids: list[int], db: AsyncSession) -> None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Товар не найден")
 
 
+def _still_running(starts_at: datetime, duration_seconds: int) -> None:
+    if starts_at.tzinfo is None:
+        starts_at = starts_at.replace(tzinfo=timezone.utc)
+    # Начало может быть в прошлом, но к моменту записи акция ещё идёт
+    if starts_at + timedelta(seconds=duration_seconds) <= datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Акция уже закончилась",
+        )
+
+
 def _reject_both(category_id: int | None, product_ids: list[int]) -> None:
     if category_id is not None and product_ids:
         # У акции либо категория, либо список товаров
@@ -99,13 +110,15 @@ async def create_promotion(
     await _check_category(body.category_id, db)
     await _check_products(body.product_ids, db)
     _reject_both(body.category_id, body.product_ids)
+    starts_at = body.starts_at or datetime.now(timezone.utc)
+    _still_running(starts_at, body.duration_seconds)
     promotion = Promotion(
         name=body.name,
         description=body.description,
         discount_percent=body.discount_percent,
         duration_seconds=body.duration_seconds,
         category_id=body.category_id,
-        starts_at=body.starts_at or datetime.now(timezone.utc),
+        starts_at=starts_at,
     )
     _replace_products(promotion, body.product_ids)
     db.add(promotion)
@@ -140,6 +153,10 @@ async def update_promotion(
                 detail="Поле не может быть пустым",
             )
     _reject_both(new_category, new_products)
+    new_starts = changes["starts_at"] if "starts_at" in changes else promotion.starts_at
+    new_duration = changes["duration_seconds"] if "duration_seconds" in changes else promotion.duration_seconds
+    if new_starts is not None and new_duration is not None:
+        _still_running(new_starts, new_duration)
     if new_category is None and not new_products and not was_catalog:
         # Пустая акция не становится скидкой на весь каталог
         await db.delete(promotion)
