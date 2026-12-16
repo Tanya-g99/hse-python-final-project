@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./data/app.db"
+    redis_url: str = "redis://localhost:6379/0"
     jwt_secret_key: str = "dev-only-change-me-to-a-long-secret"
     jwt_algorithm: str = "HS256"
     jwt_issuer: str = "shop"

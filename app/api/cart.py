@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -13,6 +13,7 @@ from app.models.cart import CartItem
 from app.models.catalog import Product
 from app.models.user import User, UserRole
 from app.schemas.cart import CartIn, CartItemOut, CartPage, CartUpdate
+from app.services.pricing import active_promotions, best_percent, percent_for, sale_price
 
 router = APIRouter(prefix="/cart", tags=["cart"])
 
@@ -22,14 +23,14 @@ def _buyer(user: User) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Корзина только у покупателя")
 
 
-def _line(item: CartItem) -> CartItemOut:
+def _line(item: CartItem, unit_price: Decimal) -> CartItemOut:
     return CartItemOut(
         id=item.id,
         product_id=item.product_id,
         name=item.product.name,
-        price=item.product.price,
+        price=unit_price,
         quantity=item.quantity,
-        line_sum=item.product.price * item.quantity,
+        line_sum=unit_price * item.quantity,
     )
 
 
@@ -51,28 +52,27 @@ async def list_cart(
 ) -> CartPage:
     _buyer(user)
     query = _query(user.id, category_id)
-    total = await db.scalar(select(func.count()).select_from(query.subquery()))
-    sum_query = (
-        select(func.coalesce(func.sum(Product.price * CartItem.quantity), 0))
-        .select_from(CartItem)
-        .join(Product)
-        .where(CartItem.user_id == user.id)
+    # Сумма по всему отбору, не по одной странице
+    rows = list(
+        await db.scalars(
+            query.options(selectinload(CartItem.product)).order_by(CartItem.id)
+        )
     )
-    if category_id is not None:
-        sum_query = sum_query.where(Product.category_id == category_id)
-    cart_sum = await db.scalar(sum_query)
-    rows = await db.scalars(
-        query.options(selectinload(CartItem.product))
-        .order_by(CartItem.id)
-        .offset((page - 1) * size)
-        .limit(size)
-    )
+    promotions = await active_promotions(db)
+    cart_sum = Decimal("0.00")
+    priced = []
+    for item in rows:
+        unit_price = sale_price(item.product.price, percent_for(item.product, promotions))
+        cart_sum += unit_price * item.quantity
+        priced.append((item, unit_price))
+    start = (page - 1) * size
+    lines = [_line(item, unit_price) for item, unit_price in priced[start:start + size]]
     return CartPage(
-        items=[_line(item) for item in rows],
-        total=total or 0,
+        items=lines,
+        total=len(rows),
         page=page,
         size=size,
-        sum=Decimal(cart_sum or 0),
+        sum=cart_sum,
     )
 
 
@@ -105,7 +105,7 @@ async def add_to_cart(
         .where(CartItem.id == item.id)
         .options(selectinload(CartItem.product))
     )
-    return _line(saved)
+    return _line(saved, sale_price(saved.product.price, await best_percent(db, saved.product_id)))
 
 
 @router.patch("/{item_id}", response_model=CartItemOut)
@@ -131,7 +131,7 @@ async def update_cart_item(
         .where(CartItem.id == item.id)
         .options(selectinload(CartItem.product))
     )
-    return _line(saved)
+    return _line(saved, sale_price(saved.product.price, await best_percent(db, saved.product_id)))
 
 
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)

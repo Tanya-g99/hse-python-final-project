@@ -23,6 +23,13 @@ from app.schemas.catalog import (
     ProductPage,
     ProductUpdate,
 )
+from app.services.pricing import (
+    active_promotions,
+    best_percent,
+    drop_promotions_without_products,
+    percent_for,
+    sale_price_column,
+)
 
 router = APIRouter(tags=["catalog"])
 
@@ -33,7 +40,7 @@ def _rating_value(value) -> float | None:
     return round(float(value), 2)
 
 
-def _product_out(product: Product, rating) -> ProductOut:
+def _product_out(product: Product, rating, percent: int) -> ProductOut:
     return ProductOut(
         id=product.id,
         category_id=product.category_id,
@@ -43,6 +50,7 @@ def _product_out(product: Product, rating) -> ProductOut:
         price=product.price,
         stock_quantity=product.stock_quantity,
         rating=_rating_value(rating),
+        discount_percent=percent,
     )
 
 
@@ -166,13 +174,17 @@ async def list_products(
     size: int = Query(default=10, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
 ) -> ProductPage:
+    promotions = await active_promotions(db)
     filters = []
     if category_id is not None:
         filters.append(Product.category_id == category_id)
-    if price_min is not None:
-        filters.append(Product.price >= price_min)
-    if price_max is not None:
-        filters.append(Product.price <= price_max)
+    if price_min is not None or price_max is not None:
+        # Диапазон цены считается уже со скидкой
+        sale = sale_price_column(promotions)
+        if price_min is not None:
+            filters.append(sale >= price_min)
+        if price_max is not None:
+            filters.append(sale <= price_max)
     rating = _rating_subquery()
     if rating_min is not None:
         # Без отзывов среднее пустое, такой товар в фильтр не попадает
@@ -186,8 +198,11 @@ async def list_products(
         .offset((page - 1) * size)
         .limit(size)
     )
+    items = []
+    for product, score in rows:
+        items.append(_product_out(product, score, percent_for(product, promotions)))
     return ProductPage(
-        items=[_product_out(product, score) for product, score in rows],
+        items=items,
         total=total or 0,
         page=page,
         size=size,
@@ -197,7 +212,11 @@ async def list_products(
 @router.get("/products/{product_id}", response_model=ProductOut)
 async def read_product(product_id: int, db: AsyncSession = Depends(get_db)) -> ProductOut:
     product = await _product_or_404(product_id, db)
-    return _product_out(product, await _product_rating(product.id, db))
+    return _product_out(
+        product,
+        await _product_rating(product.id, db),
+        await best_percent(db, product.id),
+    )
 
 
 @router.post("/products", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
@@ -212,7 +231,11 @@ async def create_product(
     db.add(product)
     await db.commit()
     created = await _product_or_404(product.id, db)
-    return _product_out(created, await _product_rating(created.id, db))
+    return _product_out(
+        created,
+        await _product_rating(created.id, db),
+        await best_percent(db, created.id),
+    )
 
 
 @router.patch("/products/{product_id}", response_model=ProductOut)
@@ -232,7 +255,11 @@ async def update_product(
         setattr(product, field, value)
     await db.commit()
     updated = await _product_or_404(product.id, db)
-    return _product_out(updated, await _product_rating(updated.id, db))
+    return _product_out(
+        updated,
+        await _product_rating(updated.id, db),
+        await best_percent(db, updated.id),
+    )
 
 
 @router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -243,6 +270,7 @@ async def delete_product(
     _: User = Depends(require_admin),
 ) -> None:
     product = await _product_or_404(product_id, db)
+    await drop_promotions_without_products(db, product.id)
     await db.delete(product)
     try:
         await db.commit()

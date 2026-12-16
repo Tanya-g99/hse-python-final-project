@@ -11,6 +11,8 @@ from app.models.cart import CartItem
 from app.models.order import Order, OrderItem
 from app.models.user import User, UserRole
 from app.schemas.order import OrderIn, OrderItemOut, OrderOut, OrderPage
+from app.services.events import publish_event
+from app.services.pricing import active_promotions, percent_for, sale_price
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -107,18 +109,23 @@ async def create_order(
     order = Order(user_id=user.id, phone=body.phone, address=body.address)
     db.add(order)
     await db.flush()
+    promotions = await active_promotions(db)
     for item in rows:
         db.add(
             OrderItem(
                 order_id=order.id,
                 product_id=item.product_id,
                 quantity=item.quantity,
-                unit_price=item.product.price,
+                unit_price=sale_price(
+                    item.product.price,
+                    percent_for(item.product, promotions),
+                ),
             )
         )
         item.product.stock_quantity -= item.quantity
         await db.delete(item)
     await db.commit()
+    await publish_event("order_created", {"order_id": order.id})
 
     saved = await db.scalar(
         select(Order)

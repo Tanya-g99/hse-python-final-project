@@ -15,6 +15,10 @@ class Category(Base):
     name: Mapped[str] = mapped_column(String(150), unique=True, nullable=False)
 
     products: Mapped[list["Product"]] = relationship(back_populates="category")
+    promotions: Mapped[list["Promotion"]] = relationship(
+        back_populates="category",
+        cascade="all, delete-orphan",
+    )
 
 
 class Product(Base):
@@ -45,3 +49,7 @@ class Product(Base):
         cascade="all, delete-orphan",
     )
     order_items: Mapped[list["OrderItem"]] = relationship(back_populates="product")
+    promotion_products: Mapped[list["PromotionProduct"]] = relationship(
+        back_populates="product",
+        cascade="all, delete-orphan",
+    )

@@ -48,6 +48,8 @@ class ProductOut(BaseModel):
     stock_quantity: int
     # Пусто, если отзывов ещё нет
     rating: float | None
+    # 0, если действующей акции нет
+    discount_percent: int
 
 
 class CategoryPage(BaseModel):
