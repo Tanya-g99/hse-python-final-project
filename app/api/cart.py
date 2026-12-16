@@ -7,20 +7,18 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_buyer
 from app.db.session import get_db
 from app.models.cart import CartItem
 from app.models.catalog import Product
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.schemas.cart import CartIn, CartItemOut, CartPage, CartUpdate
 from app.services.pricing import active_promotions, best_percent, percent_for, sale_price
 
 router = APIRouter(prefix="/cart", tags=["cart"])
 
-
-def _buyer(user: User) -> None:
-    if user.role != UserRole.USER:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Корзина только у покупателя")
+BUYER_ONLY = "Корзина только у покупателя"
+MISSING_ITEM = "Позиция не найдена"
 
 
 def _line(item: CartItem, unit_price: Decimal) -> CartItemOut:
@@ -50,7 +48,7 @@ async def list_cart(
     # Читает только свою корзину
     user: User = Depends(get_current_user),
 ) -> CartPage:
-    _buyer(user)
+    require_buyer(user, BUYER_ONLY)
     query = _query(user.id, category_id)
     # Сумма по всему отбору, не по одной странице
     rows = list(
@@ -83,7 +81,7 @@ async def add_to_cart(
     # Добавляет только покупатель
     user: User = Depends(get_current_user),
 ) -> CartItemOut:
-    _buyer(user)
+    require_buyer(user, BUYER_ONLY)
     product = await db.get(Product, body.product_id)
     if product is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Товар не найден")
@@ -116,14 +114,14 @@ async def update_cart_item(
     # Меняет количество только владелец
     user: User = Depends(get_current_user),
 ) -> CartItemOut:
-    _buyer(user)
+    require_buyer(user, BUYER_ONLY)
     item = await db.scalar(
         select(CartItem)
         .where(CartItem.id == item_id, CartItem.user_id == user.id)
         .options(selectinload(CartItem.product))
     )
     if item is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Позиция не найдена")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MISSING_ITEM)
     item.quantity = body.quantity
     await db.commit()
     saved = await db.scalar(
@@ -141,11 +139,11 @@ async def delete_cart_item(
     # Удаляет позицию только владелец
     user: User = Depends(get_current_user),
 ) -> None:
-    _buyer(user)
+    require_buyer(user, BUYER_ONLY)
     item = await db.scalar(
         select(CartItem).where(CartItem.id == item_id, CartItem.user_id == user.id)
     )
     if item is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Позиция не найдена")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MISSING_ITEM)
     await db.delete(item)
     await db.commit()

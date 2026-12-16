@@ -9,6 +9,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select
 
 from app.core.config import get_settings
+from app.core.time import as_utc
 from app.db.session import SessionLocal
 from app.models.promotion import Promotion
 
@@ -16,19 +17,13 @@ CHANNEL = "shop"
 EXPIRED = "__keyevent@0__:expired"
 
 
-def _as_utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
-
-
 def _end(promotion: Promotion) -> datetime:
-    return _as_utc(promotion.starts_at) + timedelta(seconds=promotion.duration_seconds)
+    return as_utc(promotion.starts_at) + timedelta(seconds=promotion.duration_seconds)
 
 
 def promotion_has_started(promotion: Promotion, now: datetime | None = None) -> bool:
     now = now or datetime.now(timezone.utc)
-    return _as_utc(promotion.starts_at) <= now < _end(promotion)
+    return as_utc(promotion.starts_at) <= now < _end(promotion)
 
 
 def _client():
@@ -62,7 +57,7 @@ async def clear_start_timer(promotion_id: int) -> None:
 
 async def _arm_start_timer(promotion: Promotion, now: datetime) -> None:
     # Ключ ждёт начала. Цену по нему не считают
-    seconds = int((_as_utc(promotion.starts_at) - now).total_seconds())
+    seconds = int((as_utc(promotion.starts_at) - now).total_seconds())
     if seconds <= 0:
         return
     client = _client()
@@ -105,7 +100,7 @@ async def restore_start_timers() -> None:
         rows = list(await db.scalars(select(Promotion)))
     now = datetime.now(timezone.utc)
     for promotion in rows:
-        if now < _as_utc(promotion.starts_at):
+        if now < as_utc(promotion.starts_at):
             await _arm_start_timer(promotion, now)
 
 

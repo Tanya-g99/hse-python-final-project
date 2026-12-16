@@ -37,6 +37,8 @@ from app.services.pricing import (
 
 router = APIRouter(tags=["catalog"])
 
+DUPLICATE_CATEGORY = "Категория уже существует"
+
 
 def _rating_value(value) -> float | None:
     if value is None:
@@ -117,7 +119,7 @@ async def create_category(
 ) -> Category:
     exists = await db.scalar(select(Category).where(Category.name == body.name))
     if exists is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Категория уже есть")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DUPLICATE_CATEGORY)
     category = Category(name=body.name)
     db.add(category)
     await db.commit()
@@ -141,7 +143,7 @@ async def update_category(
             select(Category).where(Category.name == changes["name"], Category.id != category.id)
         )
         if taken is not None:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Категория уже есть")
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DUPLICATE_CATEGORY)
         category.name = changes["name"]
     await db.commit()
     await db.refresh(category)

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.config import get_settings
+from app.core.time import as_utc
 from app.core.security import (
     create_access_token,
     hash_password,
@@ -20,13 +21,6 @@ from app.models.user import User, UserRole
 from app.schemas.auth import LoginIn, PasswordIn, RefreshIn, RegisterIn, TokenOut, UserOut
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-
-def _as_utc(value: datetime) -> datetime:
-    # sqlite иногда отдаёт время без часового пояса
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
 
 
 async def _issue_tokens(db: AsyncSession, user: User) -> TokenOut:
@@ -87,7 +81,7 @@ async def refresh(body: RefreshIn, db: AsyncSession = Depends(get_db)) -> TokenO
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Недействительный refresh-токен",
         )
-    if _as_utc(user.refresh_expires_at) <= datetime.now(timezone.utc):
+    if as_utc(user.refresh_expires_at) <= datetime.now(timezone.utc):
         user.refresh_token_hash = None
         user.refresh_expires_at = None
         await db.commit()

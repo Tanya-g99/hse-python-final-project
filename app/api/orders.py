@@ -5,21 +5,18 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_buyer
 from app.db.session import get_db
 from app.models.cart import CartItem
 from app.models.catalog import Product
 from app.models.order import Order, OrderItem
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.schemas.order import OrderIn, OrderItemOut, OrderOut, OrderPage
 from app.services.pricing import active_promotions, percent_for, sale_price
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
-
-def _buyer(user: User) -> None:
-    if user.role != UserRole.USER:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Заказ только у покупателя")
+BUYER_ONLY = "Заказ только у покупателя"
 
 
 def _order_out(order: Order) -> OrderOut:
@@ -49,7 +46,7 @@ async def list_orders(
     # Читает только свои заказы
     user: User = Depends(get_current_user),
 ) -> OrderPage:
-    _buyer(user)
+    require_buyer(user, BUYER_ONLY)
     query = select(Order).where(Order.user_id == user.id)
     total = await db.scalar(select(func.count()).select_from(query.subquery()))
     rows = await db.scalars(
@@ -73,7 +70,7 @@ async def read_order(
     # Читает только свой заказ
     user: User = Depends(get_current_user),
 ) -> OrderOut:
-    _buyer(user)
+    require_buyer(user, BUYER_ONLY)
     order = await db.scalar(
         select(Order)
         .where(Order.id == order_id, Order.user_id == user.id)
@@ -91,7 +88,7 @@ async def create_order(
     # Оформляет только покупатель
     user: User = Depends(get_current_user),
 ) -> OrderOut:
-    _buyer(user)
+    require_buyer(user, BUYER_ONLY)
     # Покупатель оформляет заказ из своей корзины
     rows = list(
         await db.scalars(

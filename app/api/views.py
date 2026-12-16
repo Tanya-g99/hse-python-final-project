@@ -7,20 +7,16 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_buyer
 from app.db.session import get_db
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.models.view import ProductView
 from app.schemas.view import ProductViewOut
 
 router = APIRouter(prefix="/views", tags=["views"])
 
 KEEP_VIEWS = 20
-
-
-def _buyer(user: User) -> None:
-    if user.role != UserRole.USER:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="История только у покупателя")
+BUYER_ONLY = "История только у покупателя"
 
 
 def _out(view: ProductView) -> ProductViewOut:
@@ -64,7 +60,7 @@ async def list_views(
     # Читает только свою историю
     user: User = Depends(get_current_user),
 ) -> list[ProductViewOut]:
-    _buyer(user)
+    require_buyer(user, BUYER_ONLY)
     rows = await db.scalars(
         select(ProductView)
         .where(ProductView.user_id == user.id)
@@ -80,7 +76,7 @@ async def clear_views(
     # Очищает только свою историю
     user: User = Depends(get_current_user),
 ) -> None:
-    _buyer(user)
+    require_buyer(user, BUYER_ONLY)
     await db.execute(delete(ProductView).where(ProductView.user_id == user.id))
     await db.commit()
 
@@ -92,7 +88,7 @@ async def delete_view(
     # Удаляет запись только владелец
     user: User = Depends(get_current_user),
 ) -> None:
-    _buyer(user)
+    require_buyer(user, BUYER_ONLY)
     view = await db.get(ProductView, view_id)
     if view is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Просмотр не найден")

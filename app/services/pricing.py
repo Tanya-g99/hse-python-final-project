@@ -7,18 +7,13 @@ from sqlalchemy import case, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.time import as_utc
 from app.models.catalog import Product
 from app.models.promotion import Promotion, PromotionProduct
 
 
-def _as_utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
-
-
 def _is_active(promotion: Promotion, now: datetime) -> bool:
-    end = _as_utc(promotion.starts_at) + timedelta(seconds=promotion.duration_seconds)
+    end = as_utc(promotion.starts_at) + timedelta(seconds=promotion.duration_seconds)
     return now < end
 
 
@@ -38,7 +33,7 @@ def _covers(promotion: Promotion, product: Product) -> bool:
 
 def remaining_seconds(promotion: Promotion, now: datetime | None = None) -> int:
     now = now or datetime.now(timezone.utc)
-    end = _as_utc(promotion.starts_at) + timedelta(seconds=promotion.duration_seconds)
+    end = as_utc(promotion.starts_at) + timedelta(seconds=promotion.duration_seconds)
     left = int((end - now).total_seconds())
     if left < 0:
         return 0

@@ -10,6 +10,7 @@ from app.models.user import User, UserRole
 
 # auto_error=False: без заголовка схема сама отвечает 403, а нужен 401
 bearer_scheme = HTTPBearer(auto_error=False)
+BAD_TOKEN = "Недействительный токен"
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -28,11 +29,11 @@ async def get_current_user(
         raise _unauthorized("Требуется авторизация")
     payload = decode_access_token(credentials.credentials)
     if payload is None:
-        raise _unauthorized("Недействительный токен")
+        raise _unauthorized(BAD_TOKEN)
     try:
         user_id = int(payload["sub"])
     except (KeyError, TypeError, ValueError) as error:
-        raise _unauthorized("Недействительный токен") from error
+        raise _unauthorized(BAD_TOKEN) from error
     user = await db.get(User, user_id)
     if user is None or user.password_hash == "":
         # Пустой хеш: учётная запись закрыта
@@ -48,6 +49,14 @@ async def get_optional_user(
     if credentials is None:
         return None
     return await get_current_user(credentials, db)
+
+
+def require_buyer(user: User, detail: str) -> None:
+    if user.role != UserRole.USER:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=detail,
+        )
 
 
 async def require_admin(user: User = Depends(get_current_user)) -> User:

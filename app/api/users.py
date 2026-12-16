@@ -16,6 +16,9 @@ from app.schemas.auth import RoleIn, UserOut
 
 router = APIRouter(prefix="/users", tags=["users"])
 
+MISSING_USER = "Пользователь не найден"
+LAST_ADMIN = "Последний администратор"
+
 
 @router.patch("/{user_id}/role", response_model=UserOut)
 async def update_role(
@@ -27,7 +30,7 @@ async def update_role(
 ) -> UserOut:
     user = await db.get(User, user_id)
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Пользователь не найден")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MISSING_USER)
     if user.role == UserRole.ADMIN and body.role == UserRole.USER:
         admins = await db.scalar(
             select(func.count()).select_from(User).where(User.role == UserRole.ADMIN)
@@ -36,7 +39,7 @@ async def update_role(
         if admins == 1:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Последний администратор",
+                detail=LAST_ADMIN,
             )
     user.role = body.role
     await db.commit()
@@ -54,7 +57,7 @@ async def _last_admin(user: User, db: AsyncSession) -> None:
     if admins == 1:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Последний администратор",
+            detail=LAST_ADMIN,
         )
 
 
@@ -82,7 +85,7 @@ async def delete_user(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Недостаточно прав")
     user = await db.get(User, user_id)
     if user is None or user.password_hash == "":
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Пользователь не найден")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MISSING_USER)
     await _last_admin(user, db)
     orders = await db.scalar(
         select(func.count()).select_from(Order).where(Order.user_id == user.id)
