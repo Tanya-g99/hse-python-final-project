@@ -10,9 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_optional_user, require_admin
 from app.db.session import get_db
-from app.models.cart import CartItem
 from app.models.catalog import Category, Product
-from app.models.order import OrderItem
 from app.models.review import Review
 from app.models.user import User, UserRole
 from app.schemas.catalog import (
@@ -181,15 +179,11 @@ async def list_products(
     page: int = Query(default=1, ge=1),
     size: int = Query(default=10, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
-    user: User | None = Depends(get_optional_user),
 ) -> ProductPage:
     promotions = await active_promotions(db)
     percent = sale_percent_column(promotions)
     sale = sale_price_column(promotions, percent)
     filters = []
-    # Снятые товары в списке читает только администратор
-    if user is None or user.role != UserRole.ADMIN:
-        filters.append(Product.stock_quantity.is_not(None))
     if category_id is not None:
         filters.append(Product.category_id == category_id)
     if price_min is not None or price_max is not None:
@@ -203,12 +197,8 @@ async def list_products(
         # Без отзывов среднее пустое, такой товар в фильтр не попадает
         filters.append(rating >= rating_min)
     total = await db.scalar(select(func.count()).select_from(Product).where(*filters))
-    # Сначала товар в наличии, затем нулевой остаток, снятый товар в конце
-    availability = case(
-        (Product.stock_quantity.is_(None), 2),
-        (Product.stock_quantity > 0, 0),
-        else_=1,
-    )
+    # Сначала товар в наличии, нулевой остаток в конце
+    availability = case((Product.stock_quantity > 0, 0), else_=1)
     if sort is None:
         order = [availability, Product.id]
     elif sort == SortField.PRICE:
@@ -247,9 +237,6 @@ async def read_product(
     user: User | None = Depends(get_optional_user),
 ) -> ProductOut:
     product = await _product_or_404(product_id, db)
-    # Карточку снятого товара читает только администратор
-    if product.stock_quantity is None and (user is None or user.role != UserRole.ADMIN):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Товар не найден")
     if user is not None and user.role == UserRole.USER:
         # Покупатель открывает карточку, просмотр пишется в историю
         await remember_view(db, user.id, product.id)
@@ -319,18 +306,5 @@ async def delete_product(
 ) -> None:
     product = await _product_or_404(product_id, db)
     await drop_promotions_without_products(db, product.id)
-    ordered = await db.scalar(
-        select(func.count()).select_from(OrderItem).where(OrderItem.product_id == product.id)
-    )
-    if ordered:
-        # Товар есть в заказе: строка остаётся, остаток пустой
-        cart_rows = list(
-            await db.scalars(select(CartItem).where(CartItem.product_id == product.id))
-        )
-        for item in cart_rows:
-            await db.delete(item)
-        product.stock_quantity = None
-        await db.commit()
-        return
     await db.delete(product)
     await db.commit()

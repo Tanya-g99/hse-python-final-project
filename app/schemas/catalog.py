@@ -57,8 +57,7 @@ class ProductOut(BaseModel):
     name: str
     description: str
     price: Decimal
-    # Пусто, если товар снят с продажи
-    stock_quantity: int | None
+    stock_quantity: int
     # Пусто, если отзывов ещё нет
     rating: float | None
     # 0, если действующей акции нет

@@ -28,7 +28,7 @@ class OrderItemOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    product_id: int
+    product_id: int | None
     name: str
     quantity: int
     unit_price: Decimal

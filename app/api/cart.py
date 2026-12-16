@@ -87,9 +87,6 @@ async def add_to_cart(
     product = await db.get(Product, body.product_id)
     if product is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Товар не найден")
-    # Снятый товар в корзину не кладётся
-    if product.stock_quantity is None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Товар снят с продажи")
     item = await db.scalar(
         select(CartItem).where(
             CartItem.user_id == user.id,

@@ -51,14 +51,15 @@ class OrderItem(Base):
         nullable=False,
         index=True,
     )
-    product_id: Mapped[int] = mapped_column(
-        ForeignKey("products.id", ondelete="RESTRICT"),
-        nullable=False,
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id", ondelete="SET NULL"),
         index=True,
     )
+    # Имя на момент покупки. После удаления карточки строка заказа его сохраняет
+    product_name: Mapped[str] = mapped_column(String(255), nullable=False)
     quantity: Mapped[int] = mapped_column(nullable=False)
     # Цена штуки в момент покупки
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
     order: Mapped[Order] = relationship(back_populates="items")
-    product: Mapped["Product"] = relationship(back_populates="order_items")
+    product: Mapped["Product | None"] = relationship(back_populates="order_items")

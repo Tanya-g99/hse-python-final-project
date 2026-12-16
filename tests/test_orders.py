@@ -99,43 +99,33 @@ def test_other_user_cannot_read_order(client, headers, register):
     assert own.status_code == 200
     assert own.json()["total"] == 1
 
-def test_ordered_product_stays_with_empty_stock(client, headers, register):
+def test_deleted_product_keeps_name_in_order(client, headers, register):
     admin, product_id = _cream(client, headers, stock=2)
     _, ivan = register("Иван", "Иванов", "ivan")
     _, anna = register("Анна", "Андреева", "anna")
     client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=ivan)
-    client.post(
+    ordered = client.post(
         "/orders",
         json={"phone": "89991234567", "address": "Москва"},
         headers=ivan,
     )
+    assert ordered.status_code == 201
+    client.patch(f"/products/{product_id}", json={"name": "Новый крем"}, headers=admin)
     client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=anna)
 
     response = client.delete(f"/products/{product_id}", headers=admin)
 
     assert response.status_code == 204
-    assert client.get(f"/products/{product_id}").status_code == 404
-    assert client.get(f"/products/{product_id}", headers=ivan).status_code == 404
-    card = client.get(f"/products/{product_id}", headers=admin)
-    assert card.status_code == 200
-    assert card.json()["stock_quantity"] is None
-    listed = client.get("/products").json()
-    assert product_id not in [item["id"] for item in listed["items"]]
-    admin_list = client.get("/products", headers=admin).json()
-    assert product_id in [item["id"] for item in admin_list["items"]]
-    own = client.get("/orders", headers=ivan).json()
-    assert own["items"][0]["items"][0]["name"] == "Крем"
+    assert client.get(f"/products/{product_id}", headers=admin).status_code == 404
+    line = client.get("/orders", headers=ivan).json()["items"][0]["items"][0]
+    assert line["name"] == "Крем"
+    assert line["product_id"] is None
     assert client.get("/cart", headers=anna).json()["total"] == 0
-    refused = client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=anna)
-    assert refused.status_code == 409
-    restored = client.patch(
-        f"/products/{product_id}",
-        json={"stock_quantity": 2},
-        headers=admin,
-    )
-    assert restored.status_code == 200
-    assert client.get(f"/products/{product_id}").status_code == 200
-    assert client.get("/products").json()["total"] == 1
+    assert client.post(
+        "/cart",
+        json={"product_id": product_id, "quantity": 1},
+        headers=anna,
+    ).status_code == 404
 
 def test_phone_with_spaces(client, headers, register):
     _, product_id = _cream(client, headers)

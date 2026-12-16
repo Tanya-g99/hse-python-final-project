@@ -33,7 +33,7 @@ def _order_out(order: Order) -> OrderOut:
             OrderItemOut(
                 id=item.id,
                 product_id=item.product_id,
-                name=item.product.name,
+                name=item.product_name,
                 quantity=item.quantity,
                 unit_price=item.unit_price,
             )
@@ -103,6 +103,7 @@ async def create_order(
     )
     if not rows:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Корзина пуста")
+    names = {item.id: item.product.name for item in rows}
     for item in rows:
         product_id = item.product_id
         quantity = item.quantity
@@ -111,7 +112,6 @@ async def create_order(
             update(Product)
             .where(
                 Product.id == product_id,
-                Product.stock_quantity.is_not(None),
                 Product.stock_quantity >= quantity,
             )
             .values(stock_quantity=Product.stock_quantity - quantity)
@@ -119,9 +119,6 @@ async def create_order(
         if result.rowcount == 1:
             continue
         await db.rollback()
-        product = await db.get(Product, product_id)
-        if product is None or product.stock_quantity is None:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Товар снят с продажи")
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Не хватает товара")
 
     order = Order(user_id=user.id, phone=body.phone, address=body.address)
@@ -134,6 +131,7 @@ async def create_order(
                 order_id=order.id,
                 product_id=item.product_id,
                 quantity=item.quantity,
+                product_name=names[item.id],
                 unit_price=sale_price(
                     item.product.price,
                     percent_for(item.product, promotions),

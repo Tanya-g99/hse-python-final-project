@@ -269,11 +269,11 @@ def test_zero_stock_goes_last_and_removed_is_hidden(client, headers, register):
 
     assert _names(client, sort="price") == ["Сыворотка", "Крем"]
     assert _names(client) == ["Сыворотка", "Крем"]
-    admin_names = [item["name"] for item in client.get("/products", headers=admin).json()["items"]]
-    assert admin_names == ["Сыворотка", "Крем", "Помада"]
     assert client.get(f"/products/{cream['id']}").json()["stock_quantity"] == 0
-    assert client.get(f"/products/{lipstick['id']}").status_code == 404
-    assert client.get(f"/products/{lipstick['id']}", headers=admin).json()["stock_quantity"] is None
+    assert client.get(f"/products/{lipstick['id']}", headers=admin).status_code == 404
+    saved = client.get("/orders", headers=ivan).json()["items"][0]["items"][0]
+    assert saved["name"] == "Помада"
+    assert saved["product_id"] is None
 
 def test_unknown_sort_rejected(client):
     response = client.get("/products", params={"sort": "name"})
