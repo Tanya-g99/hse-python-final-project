@@ -61,7 +61,7 @@ def test_second_add_increases_quantity(client, headers, register):
         headers=ivan,
     )
 
-    assert second.status_code == 201
+    assert second.status_code == 200
     assert second.json()["id"] == first["id"]
     assert second.json()["quantity"] == 3
 
@@ -151,6 +151,23 @@ def test_cart_filter_by_category(client, headers, register):
     assert body["total"] == 1
     assert body["items"][0]["name"] == "Крем"
     assert body["sum"] == "10.50"
+
+def test_cart_second_page_keeps_full_sum(client, headers, register):
+    _, cream_id, lipstick_id = _products(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
+    client.post("/cart", json={"product_id": cream_id, "quantity": 1}, headers=ivan)
+    client.post("/cart", json={"product_id": lipstick_id, "quantity": 1}, headers=ivan)
+
+    response = client.get("/cart", params={"page": 2, "size": 1}, headers=ivan)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    assert body["page"] == 2
+    assert body["size"] == 1
+    assert len(body["items"]) == 1
+    assert body["items"][0]["name"] == "Помада"
+    assert body["sum"] == "30.50"
 
 def test_only_owner_updates_and_deletes(client, headers, register):
     _, cream_id, _ = _products(client, headers)

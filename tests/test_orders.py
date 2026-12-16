@@ -41,6 +41,32 @@ def test_order_from_cart(client, headers, register):
     saved = client.get(f"/orders/{body['id']}", headers=ivan)
     assert saved.json()["items"][0]["unit_price"] == "10.50"
 
+def test_orders_second_page(client, headers, register):
+    _, product_id = _cream(client, headers, stock=2)
+    _, ivan = register("Иван", "Иванов", "ivan")
+    client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=ivan)
+    first = client.post(
+        "/orders",
+        json={"phone": "+7(916)123-45-67", "address": "Москва"},
+        headers=ivan,
+    )
+    client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=ivan)
+    client.post(
+        "/orders",
+        json={"phone": "+7(916)123-45-67", "address": "Тверь"},
+        headers=ivan,
+    )
+
+    response = client.get("/orders", params={"page": 2, "size": 1}, headers=ivan)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    assert body["page"] == 2
+    assert body["size"] == 1
+    assert len(body["items"]) == 1
+    assert body["items"][0]["id"] == first.json()["id"]
+
 def test_not_enough_stock(client, headers, register):
     _, product_id = _cream(client, headers, stock=1)
     _, ivan = register("Иван", "Иванов", "ivan")

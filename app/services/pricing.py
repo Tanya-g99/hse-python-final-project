@@ -13,8 +13,10 @@ from app.models.promotion import Promotion, PromotionProduct
 
 
 def _is_active(promotion: Promotion, now: datetime) -> bool:
-    end = as_utc(promotion.starts_at) + timedelta(seconds=promotion.duration_seconds)
-    return now < end
+    # До starts_at скидка не действует
+    start = as_utc(promotion.starts_at)
+    end = start + timedelta(seconds=promotion.duration_seconds)
+    return start <= now < end
 
 
 def _covers(promotion: Promotion, product: Product) -> bool:

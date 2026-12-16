@@ -180,6 +180,29 @@ def test_finished_promotion_rejected_past_start_allowed(client, headers):
     )
     assert running.status_code == 201
 
+def test_future_promotion_does_not_lower_price(client, headers, register):
+    admin, _, cream, _, _ = _shop(client, headers)
+    starts = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+
+    created = _promotion(
+        client,
+        admin,
+        name="Потом",
+        discount_percent=50,
+        duration_seconds=3600,
+        product_ids=[cream["id"]],
+        starts_at=starts,
+    )
+
+    assert created.status_code == 201
+    card = client.get(f"/products/{cream['id']}").json()
+    assert card["discount_percent"] == 0
+    listed = client.get("/products", params={"price_min": "10", "price_max": "10"}).json()
+    assert cream["id"] in [item["id"] for item in listed["items"]]
+    _, ivan = register("Иван", "Иванов", "ivan")
+    client.post("/cart", json={"product_id": cream["id"], "quantity": 1}, headers=ivan)
+    assert client.get("/cart", headers=ivan).json()["sum"] == "10.00"
+
 def test_category_and_product_list_rejected(client, headers):
     admin, dry_id, cream, _, _ = _shop(client, headers)
 

@@ -44,6 +44,49 @@ def test_list_categories_is_public(client, headers):
     assert body["page"] == 1
     assert body["items"][0]["name"] == "Сухая кожа"
 
+def test_admin_renames_category(client, headers):
+    admin = headers("admin", "admin12345")
+    created = client.post("/categories", json={"name": "Сухая кожа"}, headers=admin).json()
+
+    response = client.patch(
+        f"/categories/{created['id']}",
+        json={"name": "Жирная кожа"},
+        headers=admin,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "Жирная кожа"
+    assert client.get(f"/categories/{created['id']}").json()["name"] == "Жирная кожа"
+
+def test_categories_second_page(client, headers):
+    admin = headers("admin", "admin12345")
+    client.post("/categories", json={"name": "Сухая кожа"}, headers=admin)
+    second = client.post("/categories", json={"name": "Жирная кожа"}, headers=admin).json()
+
+    response = client.get("/categories", params={"page": 2, "size": 1})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    assert body["page"] == 2
+    assert body["size"] == 1
+    assert [item["id"] for item in body["items"]] == [second["id"]]
+
+def test_products_second_page(client, headers):
+    admin = headers("admin", "admin12345")
+    category = client.post("/categories", json={"name": "Сухая кожа"}, headers=admin).json()
+    client.post("/products", json=_product(category["id"], "Крем"), headers=admin)
+    serum = client.post("/products", json=_product(category["id"], "Сыворотка", "30.00"), headers=admin).json()
+
+    response = client.get("/products", params={"page": 2, "size": 1})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    assert body["page"] == 2
+    assert body["size"] == 1
+    assert [item["id"] for item in body["items"]] == [serum["id"]]
+
 def test_category_not_found(client):
     response = client.get("/categories/999")
 
