@@ -224,3 +224,64 @@ def test_delete_product_then_category(client):
     assert client.delete(f"/products/{product['id']}", headers=headers).status_code == 204
     assert client.delete(f"/categories/{category['id']}", headers=headers).status_code == 204
     assert client.get(f"/products/{product['id']}").status_code == 404
+
+
+def _catalog(client):
+    headers = _admin(client)
+    category = client.post("/categories", json={"name": "Сухая кожа"}, headers=headers).json()
+    cream = client.post("/products", json=_product(category["id"], "Крем", "10.00"), headers=headers).json()
+    serum = client.post("/products", json=_product(category["id"], "Сыворотка", "30.00"), headers=headers).json()
+    lipstick = client.post("/products", json=_product(category["id"], "Помада", "20.00"), headers=headers).json()
+    client.post(
+        "/promotions",
+        json={
+            "name": "На сыворотку",
+            "description": "Половина цены",
+            "discount_percent": 50,
+            "duration_seconds": 3600,
+            "product_ids": [serum["id"]],
+        },
+        headers=headers,
+    )
+    ivan = _ivan(client)
+    client.post(f"/products/{cream['id']}/reviews", json={"rating": 5}, headers=ivan)
+    client.post(f"/products/{lipstick['id']}/reviews", json={"rating": 1}, headers=ivan)
+    return headers
+
+
+def _names(client, **params):
+    response = client.get("/products", params=params)
+    assert response.status_code == 200
+    return [item["name"] for item in response.json()["items"]]
+
+
+def test_products_sorted_by_id_without_sort(client):
+    _catalog(client)
+
+    assert _names(client) == ["Крем", "Сыворотка", "Помада"]
+
+
+def test_products_sorted_by_sale_price(client):
+    _catalog(client)
+
+    assert _names(client, sort="price") == ["Крем", "Сыворотка", "Помада"]
+    assert _names(client, sort="price", direction="desc") == ["Помада", "Сыворотка", "Крем"]
+
+
+def test_products_sorted_by_discount(client):
+    _catalog(client)
+
+    assert _names(client, sort="discount", direction="desc") == ["Сыворотка", "Крем", "Помада"]
+
+
+def test_products_sorted_by_rating_puts_empty_last(client):
+    _catalog(client)
+
+    assert _names(client, sort="rating", direction="desc") == ["Крем", "Помада", "Сыворотка"]
+    assert _names(client, sort="rating", direction="asc") == ["Помада", "Крем", "Сыворотка"]
+
+
+def test_unknown_sort_rejected(client):
+    response = client.get("/products", params={"sort": "name"})
+
+    assert response.status_code == 422
