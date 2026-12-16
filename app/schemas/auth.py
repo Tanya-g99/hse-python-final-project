@@ -8,6 +8,7 @@ from app.models.user import UserRole
 CYRILLIC_NAME = r"^[А-ЯЁ][а-яё]+$"
 # Логин латиницей, с буквы, от 3 до 50 символов
 LOGIN_PATTERN = r"^[A-Za-z][A-Za-z0-9]{2,49}$"
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 
 
 class RegisterIn(BaseModel):
@@ -16,6 +17,7 @@ class RegisterIn(BaseModel):
     login: str = Field(pattern=LOGIN_PATTERN)
     # Только длина. Цифры и спецсимвол не требуются
     password: str = Field(min_length=8, max_length=64)
+    email: str | None = Field(default=None, max_length=255, pattern=EMAIL_PATTERN)
 
 
 class LoginIn(BaseModel):
@@ -52,6 +54,7 @@ class UserOut(BaseModel):
     first_name: str
     last_name: str
     login: str
+    email: str | None
     role: UserRole
 
 

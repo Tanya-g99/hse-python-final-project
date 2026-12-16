@@ -44,12 +44,20 @@ async def register(body: RegisterIn, db: AsyncSession = Depends(get_db)) -> User
     if exists is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Пользователь уже есть",
+            detail="Пользователь уже существует",
         )
+    if body.email is not None:
+        taken = await db.scalar(select(User).where(User.email == body.email))
+        if taken is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Почта уже существует",
+            )
     user = User(
         first_name=body.first_name,
         last_name=body.last_name,
         login=body.login,
+        email=body.email,
         password_hash=hash_password(body.password),
         role=UserRole.USER,
     )

@@ -18,8 +18,44 @@ def test_register(client):
     assert body["first_name"] == "Иван"
     assert body["last_name"] == "Иванов"
     assert body["role"] == "user"
+    assert body["email"] is None
     assert "password" not in body
     assert "password_hash" not in body
+
+
+def test_register_with_email(client):
+    response = client.post(
+        "/auth/register",
+        json={**IVAN, "email": "ivan@example.com"},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["email"] == "ivan@example.com"
+
+
+def test_register_duplicate_email(client):
+    first = {**IVAN, "email": "ivan@example.com"}
+    second = {
+        "first_name": "Анна",
+        "last_name": "Андреева",
+        "login": "anna",
+        "password": "password1",
+        "email": "ivan@example.com",
+    }
+    assert client.post("/auth/register", json=first).status_code == 201
+
+    response = client.post("/auth/register", json=second)
+
+    assert response.status_code == 409
+
+
+def test_register_invalid_email(client):
+    response = client.post(
+        "/auth/register",
+        json={**IVAN, "email": "не почта"},
+    )
+
+    assert response.status_code == 422
 
 
 def test_register_duplicate_login(client):

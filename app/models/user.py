@@ -24,6 +24,8 @@ class User(Base):
     first_name: Mapped[str] = mapped_column(String(100), nullable=False)
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)
     login: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+    # Адрес почты, по которому сервис писем нашёл бы покупателя
+    email: Mapped[str | None] = mapped_column(String(255), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[UserRole] = mapped_column(
         # В базе значения admin и user, не имена констант ADMIN и USER

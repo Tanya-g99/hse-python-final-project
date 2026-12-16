@@ -20,6 +20,7 @@ def test_users_columns(client, database_path):
         "role",
         "refresh_token_hash",
         "refresh_expires_at",
+        "email",
     ]
 
 
