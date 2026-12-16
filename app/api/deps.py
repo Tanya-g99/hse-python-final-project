@@ -34,7 +34,8 @@ async def get_current_user(
     except (KeyError, TypeError, ValueError) as error:
         raise _unauthorized("Недействительный токен") from error
     user = await db.get(User, user_id)
-    if user is None:
+    if user is None or user.password_hash == "":
+        # Пустой хеш: учётная запись закрыта
         raise _unauthorized("Пользователь не найден")
     return user
 
