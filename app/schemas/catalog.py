@@ -46,6 +46,8 @@ class ProductOut(BaseModel):
     description: str
     price: Decimal
     stock_quantity: int
+    # Пусто, если отзывов ещё нет
+    rating: float | None
 
 
 class CategoryPage(BaseModel):

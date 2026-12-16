@@ -36,3 +36,7 @@ class Product(Base):
     stock_quantity: Mapped[int] = mapped_column(nullable=False, default=0)
 
     category: Mapped[Category] = relationship(back_populates="products")
+    reviews: Mapped[list["Review"]] = relationship(
+        back_populates="product",
+        cascade="all, delete-orphan",
+    )

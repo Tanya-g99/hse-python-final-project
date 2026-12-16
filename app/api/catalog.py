@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import require_admin
 from app.db.session import get_db
 from app.models.catalog import Category, Product
+from app.models.review import Review
 from app.models.user import User
 from app.schemas.catalog import (
     CategoryIn,
@@ -26,7 +27,13 @@ from app.schemas.catalog import (
 router = APIRouter(tags=["catalog"])
 
 
-def _product_out(product: Product) -> ProductOut:
+def _rating_value(value) -> float | None:
+    if value is None:
+        return None
+    return round(float(value), 2)
+
+
+def _product_out(product: Product, rating) -> ProductOut:
     return ProductOut(
         id=product.id,
         category_id=product.category_id,
@@ -35,7 +42,22 @@ def _product_out(product: Product) -> ProductOut:
         description=product.description,
         price=product.price,
         stock_quantity=product.stock_quantity,
+        rating=_rating_value(rating),
     )
+
+
+def _rating_subquery():
+    # Среднее по отзывам этого товара. В таблице products такого поля нет
+    return (
+        select(func.avg(Review.rating))
+        .where(Review.product_id == Product.id)
+        .correlate(Product)
+        .scalar_subquery()
+    )
+
+
+async def _product_rating(product_id: int, db: AsyncSession):
+    return await db.scalar(select(func.avg(Review.rating)).where(Review.product_id == product_id))
 
 
 async def _category_or_404(category_id: int, db: AsyncSession) -> Category:
@@ -139,6 +161,7 @@ async def list_products(
     category_id: int | None = None,
     price_min: Decimal | None = Query(default=None, gt=0),
     price_max: Decimal | None = Query(default=None, gt=0),
+    rating_min: float | None = Query(default=None, ge=1, le=5),
     page: int = Query(default=1, ge=1),
     size: int = Query(default=10, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
@@ -150,9 +173,13 @@ async def list_products(
         filters.append(Product.price >= price_min)
     if price_max is not None:
         filters.append(Product.price <= price_max)
+    rating = _rating_subquery()
+    if rating_min is not None:
+        # Без отзывов среднее пустое, такой товар в фильтр не попадает
+        filters.append(rating >= rating_min)
     total = await db.scalar(select(func.count()).select_from(Product).where(*filters))
-    rows = await db.scalars(
-        select(Product)
+    rows = await db.execute(
+        select(Product, rating)
         .where(*filters)
         .options(selectinload(Product.category))
         .order_by(Product.id)
@@ -160,7 +187,7 @@ async def list_products(
         .limit(size)
     )
     return ProductPage(
-        items=[_product_out(item) for item in rows],
+        items=[_product_out(product, score) for product, score in rows],
         total=total or 0,
         page=page,
         size=size,
@@ -169,7 +196,8 @@ async def list_products(
 
 @router.get("/products/{product_id}", response_model=ProductOut)
 async def read_product(product_id: int, db: AsyncSession = Depends(get_db)) -> ProductOut:
-    return _product_out(await _product_or_404(product_id, db))
+    product = await _product_or_404(product_id, db)
+    return _product_out(product, await _product_rating(product.id, db))
 
 
 @router.post("/products", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
@@ -183,7 +211,8 @@ async def create_product(
     product = Product(**body.model_dump())
     db.add(product)
     await db.commit()
-    return _product_out(await _product_or_404(product.id, db))
+    created = await _product_or_404(product.id, db)
+    return _product_out(created, await _product_rating(created.id, db))
 
 
 @router.patch("/products/{product_id}", response_model=ProductOut)
@@ -202,7 +231,8 @@ async def update_product(
     for field, value in changes.items():
         setattr(product, field, value)
     await db.commit()
-    return _product_out(await _product_or_404(product.id, db))
+    updated = await _product_or_404(product.id, db)
+    return _product_out(updated, await _product_rating(updated.id, db))
 
 
 @router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
