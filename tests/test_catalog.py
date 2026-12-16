@@ -244,6 +244,14 @@ def _catalog(client):
         headers=headers,
     )
     ivan = _ivan(client)
+    for product_id in (cream["id"], lipstick["id"]):
+        client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=ivan)
+        ordered = client.post(
+            "/orders",
+            json={"phone": "89991234567", "address": "Москва"},
+            headers=ivan,
+        )
+        assert ordered.status_code == 201
     client.post(f"/products/{cream['id']}/reviews", json={"rating": 5}, headers=ivan)
     client.post(f"/products/{lipstick['id']}/reviews", json={"rating": 1}, headers=ivan)
     return headers

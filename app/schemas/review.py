@@ -16,6 +16,10 @@ class ReviewUpdate(BaseModel):
     rating: int | None = Field(default=None, ge=1, le=5)
 
 
+class ReviewAllowed(BaseModel):
+    allowed: bool
+
+
 class ReviewOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

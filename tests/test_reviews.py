@@ -40,9 +40,56 @@ def _cream(client):
     return product["id"]
 
 
+def _buy(client, headers, product_id):
+    client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=headers)
+    response = client.post(
+        "/orders",
+        json={"phone": "89991234567", "address": "Москва"},
+        headers=headers,
+    )
+    assert response.status_code == 201
+
+
+def test_review_requires_purchase(client):
+    product_id = _cream(client)
+    ivan = _register(client, "Иван", "Иванов", "ivan")
+
+    response = client.post(
+        f"/products/{product_id}/reviews",
+        json={"text": "Хороший крем", "rating": 5},
+        headers=ivan,
+    )
+
+    assert response.status_code == 409
+    assert client.get(f"/products/{product_id}/reviews/allowed", headers=ivan).json() == {
+        "allowed": False
+    }
+
+
+def test_review_allowed_after_purchase(client):
+    product_id = _cream(client)
+    ivan = _register(client, "Иван", "Иванов", "ivan")
+    _buy(client, ivan, product_id)
+
+    assert client.get(f"/products/{product_id}/reviews/allowed").json() == {"allowed": False}
+    assert client.get(f"/products/{product_id}/reviews/allowed", headers=ivan).json() == {
+        "allowed": True
+    }
+
+    client.post(
+        f"/products/{product_id}/reviews",
+        json={"text": "Хороший крем", "rating": 5},
+        headers=ivan,
+    )
+    assert client.get(f"/products/{product_id}/reviews/allowed", headers=ivan).json() == {
+        "allowed": False
+    }
+
+
 def test_user_creates_review(client):
     product_id = _cream(client)
     ivan = _register(client, "Иван", "Иванов", "ivan")
+    _buy(client, ivan, product_id)
 
     response = client.post(
         f"/products/{product_id}/reviews",
@@ -61,6 +108,7 @@ def test_user_creates_review(client):
 def test_review_without_text(client):
     product_id = _cream(client)
     ivan = _register(client, "Иван", "Иванов", "ivan")
+    _buy(client, ivan, product_id)
 
     response = client.post(
         f"/products/{product_id}/reviews",
@@ -114,6 +162,7 @@ def test_create_review_without_token(client):
 def test_reviews_are_public(client):
     product_id = _cream(client)
     ivan = _register(client, "Иван", "Иванов", "ivan")
+    _buy(client, ivan, product_id)
     client.post(
         f"/products/{product_id}/reviews",
         json={"text": "Хороший крем", "rating": 5},
@@ -129,6 +178,7 @@ def test_reviews_are_public(client):
 def test_reviews_open_to_buyer_and_admin(client):
     product_id = _cream(client)
     ivan = _register(client, "Иван", "Иванов", "ivan")
+    _buy(client, ivan, product_id)
     admin = _headers(client, "admin", "admin12345")
     client.post(
         f"/products/{product_id}/reviews",
@@ -143,6 +193,7 @@ def test_reviews_open_to_buyer_and_admin(client):
 def test_author_edits_text_and_rating(client):
     product_id = _cream(client)
     ivan = _register(client, "Иван", "Иванов", "ivan")
+    _buy(client, ivan, product_id)
     review = client.post(
         f"/products/{product_id}/reviews",
         json={"text": "Хороший крем", "rating": 5},
@@ -188,6 +239,7 @@ def test_author_edits_text_and_rating(client):
 def test_invalid_review_edit(client, payload):
     product_id = _cream(client)
     ivan = _register(client, "Иван", "Иванов", "ivan")
+    _buy(client, ivan, product_id)
     review = client.post(
         f"/products/{product_id}/reviews",
         json={"text": "Хороший крем", "rating": 5},
@@ -205,6 +257,7 @@ def test_invalid_review_edit(client, payload):
 def test_second_review_same_product(client):
     product_id = _cream(client)
     ivan = _register(client, "Иван", "Иванов", "ivan")
+    _buy(client, ivan, product_id)
     first = client.post(
         f"/products/{product_id}/reviews",
         json={"text": "Хороший крем", "rating": 5},
@@ -225,6 +278,7 @@ def test_only_author_updates_and_deletes(client):
     product_id = _cream(client)
     ivan = _register(client, "Иван", "Иванов", "ivan")
     anna = _register(client, "Анна", "Андреева", "anna")
+    _buy(client, ivan, product_id)
     review = client.post(
         f"/products/{product_id}/reviews",
         json={"text": "Хороший крем", "rating": 5},
@@ -256,6 +310,8 @@ def test_product_rating_is_average(client):
     product_id = _cream(client)
     ivan = _register(client, "Иван", "Иванов", "ivan")
     anna = _register(client, "Анна", "Андреева", "anna")
+    _buy(client, ivan, product_id)
+    _buy(client, anna, product_id)
     client.post(
         f"/products/{product_id}/reviews",
         json={"rating": 5},

@@ -6,11 +6,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_optional_user
 from app.db.session import get_db
+from app.models.order import Order, OrderItem
 from app.models.review import Review
-from app.models.user import User
-from app.schemas.review import ReviewIn, ReviewOut, ReviewUpdate
+from app.models.user import User, UserRole
+from app.schemas.review import ReviewAllowed, ReviewIn, ReviewOut, ReviewUpdate
 
 router = APIRouter(tags=["reviews"])
 
@@ -37,6 +38,15 @@ async def _review_or_404(review_id: int, db: AsyncSession) -> Review:
     return review
 
 
+async def _bought(user_id: int, product_id: int, db: AsyncSession) -> bool:
+    bought = await db.scalar(
+        select(OrderItem.id)
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(Order.user_id == user_id, OrderItem.product_id == product_id)
+    )
+    return bought is not None
+
+
 def _own(review: Review, user: User) -> None:
     if review.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Чужой отзыв")
@@ -57,6 +67,27 @@ async def list_reviews(product_id: int, db: AsyncSession = Depends(get_db)) -> l
     return [_review_out(item) for item in rows]
 
 
+@router.get("/products/{product_id}/reviews/allowed", response_model=ReviewAllowed)
+async def review_allowed(
+    product_id: int,
+    db: AsyncSession = Depends(get_db),
+    # Читает любой запрос
+    user: User | None = Depends(get_optional_user),
+) -> ReviewAllowed:
+    from app.api.catalog import _product_or_404
+
+    await _product_or_404(product_id, db)
+    if user is None or user.role != UserRole.USER:
+        return ReviewAllowed(allowed=False)
+    if not await _bought(user.id, product_id, db):
+        return ReviewAllowed(allowed=False)
+    existing = await db.scalar(
+        select(Review.id).where(Review.user_id == user.id, Review.product_id == product_id)
+    )
+    # Можно писать, пока своего отзыва ещё нет
+    return ReviewAllowed(allowed=existing is None)
+
+
 @router.post(
     "/products/{product_id}/reviews",
     response_model=ReviewOut,
@@ -72,6 +103,9 @@ async def create_review(
     from app.api.catalog import _product_or_404
 
     await _product_or_404(product_id, db)
+    # Отзыв пишет только тот, кто купил этот товар
+    if not await _bought(user.id, product_id, db):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Товар не куплен")
     review = Review(user_id=user.id, product_id=product_id, text=body.text, rating=body.rating)
     db.add(review)
     try:
