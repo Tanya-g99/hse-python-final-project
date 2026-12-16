@@ -40,6 +40,10 @@ class RefreshIn(BaseModel):
     refresh_token: str = Field(min_length=1)
 
 
+class RoleIn(BaseModel):
+    role: UserRole
+
+
 class UserOut(BaseModel):
     # Пароля и хеша в списке нет, в JSON они не попадут
     model_config = ConfigDict(from_attributes=True)
