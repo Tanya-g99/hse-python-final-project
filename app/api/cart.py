@@ -67,7 +67,9 @@ async def list_cart(
     )
     if category_id is not None:
         total_sum = total_sum.where(Product.category_id == category_id)
-    cart_sum = Decimal(str(await db.scalar(total_sum) or 0)).quantize(Decimal("0.01"))
+    cart_sum = Decimal(str(await db.scalar(total_sum) or 0)).quantize(
+        Decimal("0.01")
+    )
     total = await db.scalar(select(func.count()).select_from(query.subquery()))
     rows = await db.scalars(
         query.options(selectinload(CartItem.product))
@@ -76,7 +78,12 @@ async def list_cart(
         .limit(size)
     )
     lines = [
-        _line(item, sale_price(item.product.price, percent_for(item.product, promotions)))
+        _line(
+            item,
+            sale_price(
+                item.product.price, percent_for(item.product, promotions)
+            ),
+        )
         for item in rows
     ]
     return CartPage(
@@ -88,7 +95,9 @@ async def list_cart(
     )
 
 
-@router.post("", response_model=CartItemOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "", response_model=CartItemOut, status_code=status.HTTP_201_CREATED
+)
 async def add_to_cart(
     body: CartIn,
     response: Response,
@@ -99,7 +108,9 @@ async def add_to_cart(
     require_buyer(user, BUYER_ONLY)
     product = await db.get(Product, body.product_id)
     if product is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Товар не найден")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Товар не найден"
+        )
     item = await db.scalar(
         select(CartItem).where(
             CartItem.user_id == user.id,
@@ -107,7 +118,9 @@ async def add_to_cart(
         )
     )
     if item is None:
-        item = CartItem(user_id=user.id, product_id=body.product_id, quantity=body.quantity)
+        item = CartItem(
+            user_id=user.id, product_id=body.product_id, quantity=body.quantity
+        )
         db.add(item)
         response.status_code = status.HTTP_201_CREATED
     else:
@@ -120,7 +133,12 @@ async def add_to_cart(
         .where(CartItem.id == item.id)
         .options(selectinload(CartItem.product))
     )
-    return _line(saved, sale_price(saved.product.price, await best_percent(db, saved.product_id)))
+    return _line(
+        saved,
+        sale_price(
+            saved.product.price, await best_percent(db, saved.product_id)
+        ),
+    )
 
 
 @router.patch("/{item_id}", response_model=CartItemOut)
@@ -138,7 +156,9 @@ async def update_cart_item(
         .options(selectinload(CartItem.product))
     )
     if item is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MISSING_ITEM)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=MISSING_ITEM
+        )
     item.quantity = body.quantity
     await db.commit()
     saved = await db.scalar(
@@ -146,7 +166,12 @@ async def update_cart_item(
         .where(CartItem.id == item.id)
         .options(selectinload(CartItem.product))
     )
-    return _line(saved, sale_price(saved.product.price, await best_percent(db, saved.product_id)))
+    return _line(
+        saved,
+        sale_price(
+            saved.product.price, await best_percent(db, saved.product_id)
+        ),
+    )
 
 
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -158,9 +183,13 @@ async def delete_cart_item(
 ) -> None:
     require_buyer(user, BUYER_ONLY)
     item = await db.scalar(
-        select(CartItem).where(CartItem.id == item_id, CartItem.user_id == user.id)
+        select(CartItem).where(
+            CartItem.id == item_id, CartItem.user_id == user.id
+        )
     )
     if item is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MISSING_ITEM)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=MISSING_ITEM
+        )
     await db.delete(item)
     await db.commit()

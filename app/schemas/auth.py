@@ -17,7 +17,9 @@ class RegisterIn(BaseModel):
     login: str = Field(pattern=LOGIN_PATTERN)
     # Только длина. Цифры и спецсимвол не требуются
     password: str = Field(min_length=8, max_length=64)
-    email: str | None = Field(default=None, max_length=255, pattern=EMAIL_PATTERN)
+    email: str | None = Field(
+        default=None, max_length=255, pattern=EMAIL_PATTERN
+    )
 
 
 class LoginIn(BaseModel):

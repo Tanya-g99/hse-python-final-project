@@ -50,7 +50,9 @@ async def list_orders(
     query = select(Order).where(Order.user_id == user.id)
     total = await db.scalar(select(func.count()).select_from(query.subquery()))
     rows = await db.scalars(
-        query.options(selectinload(Order.items).selectinload(OrderItem.product))
+        query.options(
+            selectinload(Order.items).selectinload(OrderItem.product)
+        )
         .order_by(Order.id.desc())
         .offset((page - 1) * size)
         .limit(size)
@@ -77,7 +79,9 @@ async def read_order(
         .options(selectinload(Order.items).selectinload(OrderItem.product))
     )
     if order is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Заказ не найден")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Заказ не найден"
+        )
     return _order_out(order)
 
 
@@ -98,7 +102,9 @@ async def create_order(
         )
     )
     if not rows:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Корзина пуста")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Корзина пуста"
+        )
     names = {item.id: item.product.name for item in rows}
     for item in rows:
         product_id = item.product_id
@@ -115,7 +121,9 @@ async def create_order(
         if result.rowcount == 1:
             continue
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Не хватает товара")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Не хватает товара"
+        )
 
     order = Order(user_id=user.id, phone=body.phone, address=body.address)
     db.add(order)

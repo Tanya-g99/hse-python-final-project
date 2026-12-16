@@ -50,7 +50,9 @@ def test_discount_stock_and_roles(client, headers, register):
     )
     assert order.status_code == 201
     assert order.json()["items"][0]["unit_price"] == "5.00"
-    assert client.get(f"/products/{product['id']}").json()["stock_quantity"] == 0
+    assert (
+        client.get(f"/products/{product['id']}").json()["stock_quantity"] == 0
+    )
 
     again = client.post(
         "/cart",
@@ -63,7 +65,9 @@ def test_discount_stock_and_roles(client, headers, register):
         headers=ivan,
     )
     assert refused.status_code == 409
-    assert client.get(f"/products/{product['id']}").json()["stock_quantity"] == 0
+    assert (
+        client.get(f"/products/{product['id']}").json()["stock_quantity"] == 0
+    )
     assert client.get("/orders", headers=ivan).json()["total"] == 1
 
     client.delete(f"/cart/{again['id']}", headers=ivan)
@@ -76,11 +80,17 @@ def test_discount_stock_and_roles(client, headers, register):
     assert expired["price"] == "10.00"
 
     anna_id, anna = register("Анна", "Андреева", "anna")
-    promoted = client.patch(f"/users/{anna_id}/role", json={"role": "admin"}, headers=admin)
+    promoted = client.patch(
+        f"/users/{anna_id}/role", json={"role": "admin"}, headers=admin
+    )
     assert promoted.status_code == 200
     assert promoted.json()["role"] == "admin"
-    demoted = client.patch(f"/users/{admin_id}/role", json={"role": "user"}, headers=anna)
+    demoted = client.patch(
+        f"/users/{admin_id}/role", json={"role": "user"}, headers=anna
+    )
     assert demoted.status_code == 200
-    last = client.patch(f"/users/{anna_id}/role", json={"role": "user"}, headers=anna)
+    last = client.patch(
+        f"/users/{anna_id}/role", json={"role": "user"}, headers=anna
+    )
     assert last.status_code == 409
     assert client.get("/auth/me", headers=anna).json()["role"] == "admin"

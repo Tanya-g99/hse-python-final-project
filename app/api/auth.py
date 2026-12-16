@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.config import get_settings
-from app.core.time import as_utc
 from app.core.security import (
     create_access_token,
     hash_password,
@@ -16,9 +15,17 @@ from app.core.security import (
     new_refresh_token,
     verify_password,
 )
+from app.core.time import as_utc
 from app.db.session import get_db
 from app.models.user import User, UserRole
-from app.schemas.auth import LoginIn, PasswordIn, RefreshIn, RegisterIn, TokenOut, UserOut
+from app.schemas.auth import (
+    LoginIn,
+    PasswordIn,
+    RefreshIn,
+    RegisterIn,
+    TokenOut,
+    UserOut,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -37,8 +44,12 @@ async def _issue_tokens(db: AsyncSession, user: User) -> TokenOut:
     )
 
 
-@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
-async def register(body: RegisterIn, db: AsyncSession = Depends(get_db)) -> User:
+@router.post(
+    "/register", response_model=UserOut, status_code=status.HTTP_201_CREATED
+)
+async def register(
+    body: RegisterIn, db: AsyncSession = Depends(get_db)
+) -> User:
     # Роль с клиента не принимаем: при регистрации она всегда user
     exists = await db.scalar(select(User).where(User.login == body.login))
     if exists is not None:
@@ -80,9 +91,13 @@ async def login(body: LoginIn, db: AsyncSession = Depends(get_db)) -> TokenOut:
 
 
 @router.post("/refresh", response_model=TokenOut)
-async def refresh(body: RefreshIn, db: AsyncSession = Depends(get_db)) -> TokenOut:
+async def refresh(
+    body: RefreshIn, db: AsyncSession = Depends(get_db)
+) -> TokenOut:
     user = await db.scalar(
-        select(User).where(User.refresh_token_hash == hash_token(body.refresh_token))
+        select(User).where(
+            User.refresh_token_hash == hash_token(body.refresh_token)
+        )
     )
     if user is None or user.refresh_expires_at is None:
         raise HTTPException(

@@ -2,7 +2,16 @@
 
 from fastapi import APIRouter
 
-from app.api import auth, cart, catalog, orders, promotions, reviews, users, views
+from app.api import (
+    auth,
+    cart,
+    catalog,
+    orders,
+    promotions,
+    reviews,
+    users,
+    views,
+)
 
 api_router = APIRouter()
 api_router.include_router(auth.router)

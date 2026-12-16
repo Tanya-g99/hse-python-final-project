@@ -30,10 +30,14 @@ async def update_role(
 ) -> UserOut:
     user = await db.get(User, user_id)
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MISSING_USER)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=MISSING_USER
+        )
     if user.role == UserRole.ADMIN and body.role == UserRole.USER:
         admins = await db.scalar(
-            select(func.count()).select_from(User).where(User.role == UserRole.ADMIN)
+            select(func.count())
+            .select_from(User)
+            .where(User.role == UserRole.ADMIN)
         )
         # Последнего администратора нельзя сделать покупателем
         if admins == 1:
@@ -51,7 +55,9 @@ async def _last_admin(user: User, db: AsyncSession) -> None:
     if user.role != UserRole.ADMIN:
         return
     admins = await db.scalar(
-        select(func.count()).select_from(User).where(User.role == UserRole.ADMIN)
+        select(func.count())
+        .select_from(User)
+        .where(User.role == UserRole.ADMIN)
     )
     # Последнего администратора нельзя удалить
     if admins == 1:
@@ -82,10 +88,14 @@ async def delete_user(
     current: User = Depends(get_current_user),
 ) -> None:
     if current.id != user_id and current.role != UserRole.ADMIN:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Недостаточно прав")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Недостаточно прав"
+        )
     user = await db.get(User, user_id)
     if user is None or user.password_hash == "":
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MISSING_USER)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=MISSING_USER
+        )
     await _last_admin(user, db)
     orders = await db.scalar(
         select(func.count()).select_from(Order).where(Order.user_id == user.id)

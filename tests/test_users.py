@@ -28,24 +28,21 @@ def test_users_role_check(client, database_path):
     connection = sqlite3.connect(database_path)
     try:
         connection.execute(
-            """
-            INSERT INTO users (first_name, last_name, login, password_hash, role)
-            VALUES ('Иван', 'Иванов', 'ivan', 'hash', 'user')
-            """
+            "INSERT INTO users "
+            "(first_name, last_name, login, password_hash, role) "
+            "VALUES ('Иван', 'Иванов', 'ivan', 'hash', 'user')"
         )
         connection.execute(
-            """
-            INSERT INTO users (first_name, last_name, login, password_hash, role)
-            VALUES ('Анна', 'Андреева', 'anna', 'hash', 'admin')
-            """
+            "INSERT INTO users "
+            "(first_name, last_name, login, password_hash, role) "
+            "VALUES ('Анна', 'Андреева', 'anna', 'hash', 'admin')"
         )
         connection.commit()
         with pytest.raises(sqlite3.IntegrityError) as error:
             connection.execute(
-                """
-                INSERT INTO users (first_name, last_name, login, password_hash, role)
-                VALUES ('Анна', 'Иванова', 'ivanova', 'hash', 'guest')
-                """
+                "INSERT INTO users "
+                "(first_name, last_name, login, password_hash, role) "
+                "VALUES ('Анна', 'Иванова', 'ivanova', 'hash', 'guest')"
             )
         assert "check_users_role" in str(error.value)
     finally:

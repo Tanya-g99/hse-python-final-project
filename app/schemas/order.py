@@ -6,7 +6,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-# +7 или 8, код из трёх цифр, дальше номер. Скобки и дефисы можно, пробелы нельзя
+# +7 или 8, затем десять цифр.
+# Скобки и дефисы можно, пробелы нельзя.
 PHONE_PATTERN = r"^(?:\+7|8)(?:\(\d{3}\)|\d{3})\d{3}(?:-\d{2}-\d{2}|\d{4})$"
 
 

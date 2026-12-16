@@ -28,7 +28,9 @@ def _out(view: ProductView) -> ProductViewOut:
     )
 
 
-async def remember_view(db: AsyncSession, user_id: int, product_id: int) -> None:
+async def remember_view(
+    db: AsyncSession, user_id: int, product_id: int
+) -> None:
     view = await db.scalar(
         select(ProductView).where(
             ProductView.user_id == user_id,
@@ -50,7 +52,9 @@ async def remember_view(db: AsyncSession, user_id: int, product_id: int) -> None
     )
     old_ids = list(await db.scalars(query))
     if old_ids:
-        await db.execute(delete(ProductView).where(ProductView.id.in_(old_ids)))
+        await db.execute(
+            delete(ProductView).where(ProductView.id.in_(old_ids))
+        )
     await db.commit()
 
 
@@ -91,8 +95,12 @@ async def delete_view(
     require_buyer(user, BUYER_ONLY)
     view = await db.get(ProductView, view_id)
     if view is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Просмотр не найден")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Просмотр не найден"
+        )
     if view.user_id != user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Чужая история")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Чужая история"
+        )
     await db.delete(view)
     await db.commit()

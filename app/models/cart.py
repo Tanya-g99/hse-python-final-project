@@ -10,7 +10,9 @@ class CartItem(Base):
     __tablename__ = "cart_items"
     __table_args__ = (
         # Один товар один раз в корзине
-        UniqueConstraint("user_id", "product_id", name="unique_cart_user_product"),
+        UniqueConstraint(
+            "user_id", "product_id", name="unique_cart_user_product"
+        ),
         CheckConstraint("quantity > 0", name="check_cart_quantity"),
     )
 

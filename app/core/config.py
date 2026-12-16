@@ -27,7 +27,8 @@ class Settings(BaseSettings):
     )
 
     def sync_database_url(self) -> str:
-        # Сайт открывает файл через aiosqlite. Миграции идут синхронно, им оставляем sqlite://
+        # Сайт открывает файл через aiosqlite. Миграции идут синхронно, им
+        # оставляем sqlite://
         return self.database_url.replace("sqlite+aiosqlite://", "sqlite://", 1)
 
 

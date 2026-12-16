@@ -18,10 +18,14 @@ EXPIRED = "__keyevent@0__:expired"
 
 
 def _end(promotion: Promotion) -> datetime:
-    return as_utc(promotion.starts_at) + timedelta(seconds=promotion.duration_seconds)
+    return as_utc(promotion.starts_at) + timedelta(
+        seconds=promotion.duration_seconds
+    )
 
 
-def promotion_has_started(promotion: Promotion, now: datetime | None = None) -> bool:
+def promotion_has_started(
+    promotion: Promotion, now: datetime | None = None
+) -> bool:
     now = now or datetime.now(timezone.utc)
     return as_utc(promotion.starts_at) <= now < _end(promotion)
 
@@ -125,7 +129,9 @@ async def _listen(stop: asyncio.Event) -> None:
     try:
         await pubsub.subscribe(EXPIRED)
         while not stop.is_set():
-            message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+            message = await pubsub.get_message(
+                ignore_subscribe_messages=True, timeout=1.0
+            )
             if not message or message.get("type") != "message":
                 continue
             data = message["data"]

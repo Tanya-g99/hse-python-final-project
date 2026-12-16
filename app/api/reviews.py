@@ -31,10 +31,14 @@ def _review_out(review: Review) -> ReviewOut:
 
 async def _review_or_404(review_id: int, db: AsyncSession) -> Review:
     review = await db.scalar(
-        select(Review).where(Review.id == review_id).options(selectinload(Review.user))
+        select(Review)
+        .where(Review.id == review_id)
+        .options(selectinload(Review.user))
     )
     if review is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Отзыв не найден")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Отзыв не найден"
+        )
     return review
 
 
@@ -49,11 +53,15 @@ async def _bought(user_id: int, product_id: int, db: AsyncSession) -> bool:
 
 def _own(review: Review, user: User) -> None:
     if review.user_id != user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Чужой отзыв")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Чужой отзыв"
+        )
 
 
 @router.get("/products/{product_id}/reviews", response_model=list[ReviewOut])
-async def list_reviews(product_id: int, db: AsyncSession = Depends(get_db)) -> list[ReviewOut]:
+async def list_reviews(
+    product_id: int, db: AsyncSession = Depends(get_db)
+) -> list[ReviewOut]:
     # Читает любой запрос
     from app.api.catalog import _product_or_404
 
@@ -67,7 +75,9 @@ async def list_reviews(product_id: int, db: AsyncSession = Depends(get_db)) -> l
     return [_review_out(item) for item in rows]
 
 
-@router.get("/products/{product_id}/reviews/allowed", response_model=ReviewAllowed)
+@router.get(
+    "/products/{product_id}/reviews/allowed", response_model=ReviewAllowed
+)
 async def review_allowed(
     product_id: int,
     db: AsyncSession = Depends(get_db),
@@ -82,7 +92,9 @@ async def review_allowed(
     if not await _bought(user.id, product_id, db):
         return ReviewAllowed(allowed=False)
     existing = await db.scalar(
-        select(Review.id).where(Review.user_id == user.id, Review.product_id == product_id)
+        select(Review.id).where(
+            Review.user_id == user.id, Review.product_id == product_id
+        )
     )
     # Можно писать, пока своего отзыва ещё нет
     return ReviewAllowed(allowed=existing is None)
@@ -105,8 +117,15 @@ async def create_review(
     await _product_or_404(product_id, db)
     # Отзыв пишет только тот, кто купил этот товар
     if not await _bought(user.id, product_id, db):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Товар не куплен")
-    review = Review(user_id=user.id, product_id=product_id, text=body.text, rating=body.rating)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Товар не куплен"
+        )
+    review = Review(
+        user_id=user.id,
+        product_id=product_id,
+        text=body.text,
+        rating=body.rating,
+    )
     db.add(review)
     try:
         await db.commit()

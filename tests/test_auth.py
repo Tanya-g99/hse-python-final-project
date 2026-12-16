@@ -1,6 +1,5 @@
 import pytest
 
-
 IVAN = {
     "first_name": "Иван",
     "last_name": "Иванов",
@@ -137,11 +136,15 @@ def test_refresh_replaces_old_token(client):
         json={"login": "ivan", "password": "password1"},
     )
     refresh_token = tokens.json()["refresh_token"]
-    refreshed = client.post("/auth/refresh", json={"refresh_token": refresh_token})
+    refreshed = client.post(
+        "/auth/refresh", json={"refresh_token": refresh_token}
+    )
 
     assert refreshed.status_code == 200
     assert refreshed.json()["refresh_token"] != refresh_token
-    reused = client.post("/auth/refresh", json={"refresh_token": refresh_token})
+    reused = client.post(
+        "/auth/refresh", json={"refresh_token": refresh_token}
+    )
     assert reused.status_code == 401
 
 

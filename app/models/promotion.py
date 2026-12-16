@@ -2,7 +2,14 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -19,7 +26,9 @@ class Promotion(Base):
             "discount_percent >= 1 AND discount_percent <= 100",
             name="check_promotions_percent",
         ),
-        CheckConstraint("duration_seconds > 0", name="check_promotions_duration"),
+        CheckConstraint(
+            "duration_seconds > 0", name="check_promotions_duration"
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -32,9 +41,13 @@ class Promotion(Base):
     description: Mapped[str] = mapped_column(Text, nullable=False)
     discount_percent: Mapped[int] = mapped_column(nullable=False)
     duration_seconds: Mapped[int] = mapped_column(nullable=False)
-    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+    starts_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now
+    )
 
-    category: Mapped["Category | None"] = relationship(back_populates="promotions")
+    category: Mapped["Category | None"] = relationship(
+        back_populates="promotions"
+    )
     products: Mapped[list["PromotionProduct"]] = relationship(
         back_populates="promotion",
         cascade="all, delete-orphan",
@@ -45,7 +58,9 @@ class PromotionProduct(Base):
     __tablename__ = "promotion_products"
     __table_args__ = (
         # Один товар в одной акции не повторяется
-        UniqueConstraint("promotion_id", "product_id", name="unique_promotion_product"),
+        UniqueConstraint(
+            "promotion_id", "product_id", name="unique_promotion_product"
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -61,4 +76,6 @@ class PromotionProduct(Base):
     )
 
     promotion: Mapped[Promotion] = relationship(back_populates="products")
-    product: Mapped["Product"] = relationship(back_populates="promotion_products")
+    product: Mapped["Product"] = relationship(
+        back_populates="promotion_products"
+    )

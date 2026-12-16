@@ -24,7 +24,9 @@ def client(database_path):
 @pytest.fixture
 def headers(client):
     def _headers(login, password):
-        tokens = client.post("/auth/login", json={"login": login, "password": password})
+        tokens = client.post(
+            "/auth/login", json={"login": login, "password": password}
+        )
         return {"Authorization": f"Bearer {tokens.json()['access_token']}"}
 
     return _headers

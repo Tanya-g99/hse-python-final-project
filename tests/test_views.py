@@ -1,6 +1,8 @@
 def _cream(client, headers):
     admin = headers("admin", "admin12345")
-    category = client.post("/categories", json={"name": "Сухая кожа"}, headers=admin).json()
+    category = client.post(
+        "/categories", json={"name": "Сухая кожа"}, headers=admin
+    ).json()
     product = client.post(
         "/products",
         json={
@@ -14,29 +16,37 @@ def _cream(client, headers):
     ).json()
     return admin, product["id"]
 
+
 def test_guest_open_does_not_write_history(client, headers):
     _, product_id = _cream(client, headers)
 
     assert client.get(f"/products/{product_id}").status_code == 200
     assert client.get("/views").status_code == 401
 
+
 def test_admin_has_no_history(client, headers):
     admin, product_id = _cream(client, headers)
 
-    assert client.get(f"/products/{product_id}", headers=admin).status_code == 200
+    assert (
+        client.get(f"/products/{product_id}", headers=admin).status_code == 200
+    )
     assert client.get("/views", headers=admin).status_code == 403
+
 
 def test_buyer_open_writes_view(client, headers, register):
     _, product_id = _cream(client, headers)
     _, ivan = register("Иван", "Иванов", "ivan")
 
     assert client.get("/views", headers=ivan).json() == []
-    assert client.get(f"/products/{product_id}", headers=ivan).status_code == 200
+    assert (
+        client.get(f"/products/{product_id}", headers=ivan).status_code == 200
+    )
 
     rows = client.get("/views", headers=ivan).json()
     assert len(rows) == 1
     assert rows[0]["product_id"] == product_id
     assert rows[0]["name"] == "Крем"
+
 
 def test_second_open_moves_same_product_up(client, headers, register):
     admin, product_id = _cream(client, headers)
@@ -65,6 +75,7 @@ def test_second_open_moves_same_product_up(client, headers, register):
     assert [row["name"] for row in rows] == ["Крем", "Помада"]
     assert rows[0]["id"] == cream_view_id
 
+
 def test_history_is_private(client, headers, register):
     _, product_id = _cream(client, headers)
     _, ivan = register("Иван", "Иванов", "ivan")
@@ -76,6 +87,7 @@ def test_history_is_private(client, headers, register):
     assert client.delete(f"/views/{view_id}", headers=anna).status_code == 403
     assert len(client.get("/views", headers=ivan).json()) == 1
 
+
 def test_owner_deletes_one_view(client, headers, register):
     _, product_id = _cream(client, headers)
     _, ivan = register("Иван", "Иванов", "ivan")
@@ -86,6 +98,7 @@ def test_owner_deletes_one_view(client, headers, register):
     assert client.get("/views", headers=ivan).json() == []
     assert client.delete(f"/views/{view_id}", headers=ivan).status_code == 404
 
+
 def test_owner_clears_history(client, headers, register):
     _, product_id = _cream(client, headers)
     _, ivan = register("Иван", "Иванов", "ivan")
@@ -94,6 +107,7 @@ def test_owner_clears_history(client, headers, register):
 
     assert client.delete("/views", headers=ivan).status_code == 204
     assert client.get("/views", headers=ivan).json() == []
+
 
 def test_only_last_twenty_products_are_kept(client, headers, register):
     admin, product_id = _cream(client, headers)

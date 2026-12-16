@@ -1,7 +1,9 @@
 def test_purchase_and_review(client, headers, register):
     """Покупка и отзыв"""
     admin = headers("admin", "admin12345")
-    dry = client.post("/categories", json={"name": "Сухая кожа"}, headers=admin).json()
+    dry = client.post(
+        "/categories", json={"name": "Сухая кожа"}, headers=admin
+    ).json()
     makeup = client.post(
         "/categories",
         json={"name": "Декоративная косметика"},
@@ -41,22 +43,30 @@ def test_purchase_and_review(client, headers, register):
         headers=admin,
     ).json()
     by_price = client.get("/products", params={"sort": "price"}).json()
-    assert [item["name"] for item in by_price["items"]] == ["Крем", "Помада", "Сыворотка"]
+    assert [item["name"] for item in by_price["items"]] == [
+        "Крем",
+        "Помада",
+        "Сыворотка",
+    ]
 
     _, ivan = register("Иван", "Иванов", "ivan")
     _, anna = register("Анна", "Андреева", "anna")
-    tokens = client.post("/auth/login", json={"login": "ivan", "password": "password1"}).json()
+    tokens = client.post(
+        "/auth/login", json={"login": "ivan", "password": "password1"}
+    ).json()
     assert "access_token" in tokens
 
-    assert client.get(f"/products/{cream['id']}", headers=ivan).status_code == 200
+    assert (
+        client.get(f"/products/{cream['id']}", headers=ivan).status_code == 200
+    )
     client.get(f"/products/{cream['id']}", headers=ivan)
     views = client.get("/views", headers=ivan).json()
     assert len(views) == 1
     assert views[0]["name"] == "Крем"
 
-    assert client.get(f"/products/{cream['id']}/reviews/allowed", headers=ivan).json() == {
-        "allowed": False
-    }
+    assert client.get(
+        f"/products/{cream['id']}/reviews/allowed", headers=ivan
+    ).json() == {"allowed": False}
     refused_review = client.post(
         f"/products/{cream['id']}/reviews",
         json={"text": "Хороший крем", "rating": 5},
@@ -69,7 +79,9 @@ def test_purchase_and_review(client, headers, register):
         json={"product_id": cream["id"], "quantity": 1},
         headers=ivan,
     ).json()
-    changed = client.patch(f"/cart/{added['id']}", json={"quantity": 2}, headers=ivan)
+    changed = client.patch(
+        f"/cart/{added['id']}", json={"quantity": 2}, headers=ivan
+    )
     assert changed.status_code == 200
     assert client.get("/cart", headers=ivan).json()["sum"] == "21.00"
 
@@ -86,13 +98,15 @@ def test_purchase_and_review(client, headers, register):
     assert client.get("/cart", headers=ivan).json()["total"] == 0
     assert client.get(f"/orders/{body['id']}", headers=anna).status_code == 404
 
-    client.patch(f"/products/{cream['id']}", json={"price": "99.00"}, headers=admin)
+    client.patch(
+        f"/products/{cream['id']}", json={"price": "99.00"}, headers=admin
+    )
     saved = client.get(f"/orders/{body['id']}", headers=ivan).json()
     assert saved["items"][0]["unit_price"] == "10.50"
 
-    assert client.get(f"/products/{cream['id']}/reviews/allowed", headers=ivan).json() == {
-        "allowed": True
-    }
+    assert client.get(
+        f"/products/{cream['id']}/reviews/allowed", headers=ivan
+    ).json() == {"allowed": True}
     review = client.post(
         f"/products/{cream['id']}/reviews",
         json={"text": "Хороший крем", "rating": 5},
@@ -140,8 +154,17 @@ def test_purchase_and_review(client, headers, register):
         headers=ivan,
     )
     assert second.status_code == 201
-    prices = {item["name"]: item["unit_price"] for item in second.json()["items"]}
+    prices = {
+        item["name"]: item["unit_price"] for item in second.json()["items"]
+    }
     assert prices == {"Крем": "79.20", "Помада": "20.00"}
-    assert client.delete(f"/promotions/{promotion.json()['id']}", headers=admin).status_code == 204
+    assert (
+        client.delete(
+            f"/promotions/{promotion.json()['id']}", headers=admin
+        ).status_code
+        == 204
+    )
     kept = client.get(f"/orders/{second.json()['id']}", headers=ivan).json()
-    assert {item["name"]: item["unit_price"] for item in kept["items"]} == prices
+    assert {
+        item["name"]: item["unit_price"] for item in kept["items"]
+    } == prices

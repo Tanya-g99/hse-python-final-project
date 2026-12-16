@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_optional_user, require_admin
+from app.api.views import remember_view
 from app.db.session import get_db
 from app.models.catalog import Category, Product
 from app.models.review import Review
@@ -25,7 +26,6 @@ from app.schemas.catalog import (
     SortDirection,
     SortField,
 )
-from app.api.views import remember_view
 from app.services.pricing import (
     active_promotions,
     best_percent,
@@ -71,13 +71,18 @@ def _rating_subquery():
 
 
 async def _product_rating(product_id: int, db: AsyncSession):
-    return await db.scalar(select(func.avg(Review.rating)).where(Review.product_id == product_id))
+    return await db.scalar(
+        select(func.avg(Review.rating)).where(Review.product_id == product_id)
+    )
 
 
 async def _category_or_404(category_id: int, db: AsyncSession) -> Category:
     category = await db.get(Category, category_id)
     if category is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Категория не найдена")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Категория не найдена",
+        )
     return category
 
 
@@ -88,7 +93,9 @@ async def _product_or_404(product_id: int, db: AsyncSession) -> Product:
         .options(selectinload(Product.category))
     )
     if product is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Товар не найден")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Товар не найден"
+        )
     return product
 
 
@@ -100,26 +107,41 @@ async def list_categories(
 ) -> CategoryPage:
     total = await db.scalar(select(func.count()).select_from(Category))
     rows = await db.scalars(
-        select(Category).order_by(Category.id).offset((page - 1) * size).limit(size)
+        select(Category)
+        .order_by(Category.id)
+        .offset((page - 1) * size)
+        .limit(size)
     )
-    return CategoryPage(items=list(rows), total=total or 0, page=page, size=size)
+    return CategoryPage(
+        items=list(rows), total=total or 0, page=page, size=size
+    )
 
 
 @router.get("/categories/{category_id}", response_model=CategoryOut)
-async def read_category(category_id: int, db: AsyncSession = Depends(get_db)) -> Category:
+async def read_category(
+    category_id: int, db: AsyncSession = Depends(get_db)
+) -> Category:
     return await _category_or_404(category_id, db)
 
 
-@router.post("/categories", response_model=CategoryOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/categories",
+    response_model=CategoryOut,
+    status_code=status.HTTP_201_CREATED,
+)
 async def create_category(
     body: CategoryIn,
     db: AsyncSession = Depends(get_db),
     # Создаёт только администратор
     _: User = Depends(require_admin),
 ) -> Category:
-    exists = await db.scalar(select(Category).where(Category.name == body.name))
+    exists = await db.scalar(
+        select(Category).where(Category.name == body.name)
+    )
     if exists is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DUPLICATE_CATEGORY)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=DUPLICATE_CATEGORY
+        )
     category = Category(name=body.name)
     db.add(category)
     await db.commit()
@@ -140,17 +162,23 @@ async def update_category(
     changes = body.model_dump(exclude_unset=True)
     if "name" in changes:
         taken = await db.scalar(
-            select(Category).where(Category.name == changes["name"], Category.id != category.id)
+            select(Category).where(
+                Category.name == changes["name"], Category.id != category.id
+            )
         )
         if taken is not None:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DUPLICATE_CATEGORY)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=DUPLICATE_CATEGORY
+            )
         category.name = changes["name"]
     await db.commit()
     await db.refresh(category)
     return category
 
 
-@router.delete("/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT
+)
 async def delete_category(
     category_id: int,
     db: AsyncSession = Depends(get_db),
@@ -198,7 +226,9 @@ async def list_products(
     if rating_min is not None:
         # Без отзывов среднее пустое, такой товар в фильтр не попадает
         filters.append(rating >= rating_min)
-    total = await db.scalar(select(func.count()).select_from(Product).where(*filters))
+    total = await db.scalar(
+        select(func.count()).select_from(Product).where(*filters)
+    )
     # Сначала товар в наличии, нулевой остаток в конце
     availability = case((Product.stock_quantity > 0, 0), else_=1)
     if sort is None:
@@ -207,11 +237,15 @@ async def list_products(
         column = sale.asc() if direction == SortDirection.ASC else sale.desc()
         order = [availability, column, Product.id]
     elif sort == SortField.DISCOUNT:
-        column = percent.asc() if direction == SortDirection.ASC else percent.desc()
+        column = (
+            percent.asc() if direction == SortDirection.ASC else percent.desc()
+        )
         order = [availability, column, Product.id]
     else:
         # Без отзывов среднее пустое, такие товары в конце своей группы
-        column = rating.asc() if direction == SortDirection.ASC else rating.desc()
+        column = (
+            rating.asc() if direction == SortDirection.ASC else rating.desc()
+        )
         order = [availability, nulls_last(column), Product.id]
     rows = await db.execute(
         select(Product, rating)
@@ -223,7 +257,9 @@ async def list_products(
     )
     items = []
     for product, score in rows:
-        items.append(_product_out(product, score, percent_for(product, promotions)))
+        items.append(
+            _product_out(product, score, percent_for(product, promotions))
+        )
     return ProductPage(
         items=items,
         total=total or 0,
@@ -250,7 +286,9 @@ async def read_product(
     )
 
 
-@router.post("/products", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/products", response_model=ProductOut, status_code=status.HTTP_201_CREATED
+)
 async def create_product(
     body: ProductIn,
     db: AsyncSession = Depends(get_db),
@@ -299,7 +337,9 @@ async def update_product(
     )
 
 
-@router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT
+)
 async def delete_product(
     product_id: int,
     db: AsyncSession = Depends(get_db),

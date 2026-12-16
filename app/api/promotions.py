@@ -15,8 +15,16 @@ from app.models.promotion import Promotion, PromotionProduct
 from app.models.user import User
 from app.schemas.catalog import ProductOut
 from app.schemas.promotion import PromotionIn, PromotionOut, PromotionUpdate
-from app.services.events import clear_start_timer, promotion_has_started, remember_promotion
-from app.services.pricing import active_promotions, percent_for, remaining_seconds
+from app.services.events import (
+    clear_start_timer,
+    promotion_has_started,
+    remember_promotion,
+)
+from app.services.pricing import (
+    active_promotions,
+    percent_for,
+    remaining_seconds,
+)
 
 router = APIRouter(prefix="/promotions", tags=["promotions"])
 
@@ -42,7 +50,9 @@ async def _promotion_or_404(promotion_id: int, db: AsyncSession) -> Promotion:
         .options(selectinload(Promotion.products))
     )
     if promotion is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Акция не найдена")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Акция не найдена"
+        )
     return promotion
 
 
@@ -50,22 +60,32 @@ async def _check_category(category_id: int | None, db: AsyncSession) -> None:
     if category_id is None:
         return
     if await db.get(Category, category_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Категория не найдена")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Категория не найдена",
+        )
 
 
 async def _check_products(product_ids: list[int], db: AsyncSession) -> None:
     if len(product_ids) != len(set(product_ids)):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Товар в списке повторяется")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Товар в списке повторяется",
+        )
     for product_id in product_ids:
         if await db.get(Product, product_id) is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Товар не найден")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Товар не найден"
+            )
 
 
 def _still_running(starts_at: datetime, duration_seconds: int) -> None:
     if starts_at.tzinfo is None:
         starts_at = starts_at.replace(tzinfo=timezone.utc)
     # Начало может быть в прошлом, но к моменту записи акция ещё идёт
-    if starts_at + timedelta(seconds=duration_seconds) <= datetime.now(timezone.utc):
+    if starts_at + timedelta(seconds=duration_seconds) <= datetime.now(
+        timezone.utc
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Акция уже закончилась",
@@ -88,16 +108,22 @@ def _replace_products(promotion: Promotion, product_ids: list[int]) -> None:
 
 
 @router.get("", response_model=list[PromotionOut])
-async def list_promotions(db: AsyncSession = Depends(get_db)) -> list[PromotionOut]:
+async def list_promotions(
+    db: AsyncSession = Depends(get_db),
+) -> list[PromotionOut]:
     # Читает любой запрос
     rows = await db.scalars(
-        select(Promotion).options(selectinload(Promotion.products)).order_by(Promotion.id)
+        select(Promotion)
+        .options(selectinload(Promotion.products))
+        .order_by(Promotion.id)
     )
     return [_out(item) for item in rows]
 
 
 @router.get("/{promotion_id}", response_model=PromotionOut)
-async def read_promotion(promotion_id: int, db: AsyncSession = Depends(get_db)) -> PromotionOut:
+async def read_promotion(
+    promotion_id: int, db: AsyncSession = Depends(get_db)
+) -> PromotionOut:
     # Читает любой запрос
     return _out(await _promotion_or_404(promotion_id, db))
 
@@ -110,7 +136,9 @@ async def list_promotion_products(
     # Читает любой запрос
     promotion = await _promotion_or_404(promotion_id, db)
     linked = [item.product_id for item in promotion.products]
-    query = select(Product, _rating_subquery()).options(selectinload(Product.category))
+    query = select(Product, _rating_subquery()).options(
+        selectinload(Product.category)
+    )
     if promotion.category_id is not None:
         # Товары категории, в том числе добавленные после акции
         query = query.where(Product.category_id == promotion.category_id)
@@ -124,7 +152,9 @@ async def list_promotion_products(
     ]
 
 
-@router.post("", response_model=PromotionOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "", response_model=PromotionOut, status_code=status.HTTP_201_CREATED
+)
 async def create_promotion(
     body: PromotionIn,
     db: AsyncSession = Depends(get_db),
@@ -166,21 +196,39 @@ async def update_promotion(
     changes = body.model_dump(exclude_unset=True)
     current_ids = [item.product_id for item in promotion.products]
     was_catalog = promotion.category_id is None and not current_ids
-    new_category = changes["category_id"] if "category_id" in changes else promotion.category_id
-    new_products = changes["product_ids"] if "product_ids" in changes else current_ids
+    new_category = (
+        changes["category_id"]
+        if "category_id" in changes
+        else promotion.category_id
+    )
+    new_products = (
+        changes["product_ids"] if "product_ids" in changes else current_ids
+    )
     if new_products is None:
         new_products = []
     await _check_category(new_category, db)
     await _check_products(new_products, db)
-    for field in ("name", "description", "discount_percent", "duration_seconds", "starts_at"):
+    for field in (
+        "name",
+        "description",
+        "discount_percent",
+        "duration_seconds",
+        "starts_at",
+    ):
         if field in changes and changes[field] is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Поле не может быть пустым",
             )
     _reject_both(new_category, new_products)
-    new_starts = changes["starts_at"] if "starts_at" in changes else promotion.starts_at
-    new_duration = changes["duration_seconds"] if "duration_seconds" in changes else promotion.duration_seconds
+    new_starts = (
+        changes["starts_at"] if "starts_at" in changes else promotion.starts_at
+    )
+    new_duration = (
+        changes["duration_seconds"]
+        if "duration_seconds" in changes
+        else promotion.duration_seconds
+    )
     if new_starts is not None and new_duration is not None:
         _still_running(new_starts, new_duration)
     if new_category is None and not new_products and not was_catalog:
@@ -189,7 +237,14 @@ async def update_promotion(
         await db.delete(promotion)
         await db.commit()
         return Response(status_code=status.HTTP_204_NO_CONTENT)
-    for field in ("name", "description", "discount_percent", "duration_seconds", "starts_at", "category_id"):
+    for field in (
+        "name",
+        "description",
+        "discount_percent",
+        "duration_seconds",
+        "starts_at",
+        "category_id",
+    ):
         if field in changes:
             setattr(promotion, field, changes[field])
     if "product_ids" in changes:

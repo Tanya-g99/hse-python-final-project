@@ -28,7 +28,9 @@ def init_engine(url: str) -> None:
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
 
-    SessionLocal = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+    SessionLocal = async_sessionmaker(
+        engine, expire_on_commit=False, autoflush=False
+    )
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:

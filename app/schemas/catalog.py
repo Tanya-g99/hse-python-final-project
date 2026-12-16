@@ -44,7 +44,9 @@ class ProductUpdate(BaseModel):
     category_id: int | None = None
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = Field(default=None, min_length=1)
-    price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
+    price: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=2
+    )
     stock_quantity: int | None = Field(default=None, ge=0)
 
 

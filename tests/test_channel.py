@@ -21,7 +21,9 @@ def _redis_up() -> bool:
     from app.core.config import get_settings
 
     try:
-        client = redis.Redis.from_url(get_settings().redis_url, socket_connect_timeout=0.2)
+        client = redis.Redis.from_url(
+            get_settings().redis_url, socket_connect_timeout=0.2
+        )
         return bool(client.ping())
     except Exception:
         return False
@@ -52,7 +54,9 @@ def test_running_promotion_is_published(client, headers):
     from app.core.config import get_settings
 
     admin = headers("admin", "admin12345")
-    store = redis.Redis.from_url(get_settings().redis_url, socket_connect_timeout=0.2)
+    store = redis.Redis.from_url(
+        get_settings().redis_url, socket_connect_timeout=0.2
+    )
     pubsub = store.pubsub()
     pubsub.subscribe("shop")
 
@@ -85,13 +89,17 @@ def test_future_promotion_waits_on_a_key(client, headers):
 
     admin = headers("admin", "admin12345")
     starts = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
-    store = redis.Redis.from_url(get_settings().redis_url, socket_connect_timeout=0.2)
+    store = redis.Redis.from_url(
+        get_settings().redis_url, socket_connect_timeout=0.2
+    )
     pubsub = store.pubsub()
     pubsub.subscribe("shop")
     created = {}
 
     def action():
-        response = _promotion(client, admin, starts_at=starts, duration_seconds=3 * 24 * 3600)
+        response = _promotion(
+            client, admin, starts_at=starts, duration_seconds=3 * 24 * 3600
+        )
         assert response.status_code == 201
         created.update(response.json())
 

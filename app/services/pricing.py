@@ -33,9 +33,13 @@ def _covers(promotion: Promotion, product: Product) -> bool:
     return False
 
 
-def remaining_seconds(promotion: Promotion, now: datetime | None = None) -> int:
+def remaining_seconds(
+    promotion: Promotion, now: datetime | None = None
+) -> int:
     now = now or datetime.now(timezone.utc)
-    end = as_utc(promotion.starts_at) + timedelta(seconds=promotion.duration_seconds)
+    end = as_utc(promotion.starts_at) + timedelta(
+        seconds=promotion.duration_seconds
+    )
     left = int((end - now).total_seconds())
     if left < 0:
         return 0
@@ -44,7 +48,9 @@ def remaining_seconds(promotion: Promotion, now: datetime | None = None) -> int:
 
 async def active_promotions(db: AsyncSession) -> list[Promotion]:
     now = datetime.now(timezone.utc)
-    rows = await db.scalars(select(Promotion).options(selectinload(Promotion.products)))
+    rows = await db.scalars(
+        select(Promotion).options(selectinload(Promotion.products))
+    )
     return [promotion for promotion in rows if _is_active(promotion, now)]
 
 
@@ -52,7 +58,10 @@ def percent_for(product: Product, promotions: list[Promotion]) -> int:
     # Берётся больший процент
     percent = 0
     for promotion in promotions:
-        if _covers(promotion, product) and promotion.discount_percent > percent:
+        if (
+            _covers(promotion, product)
+            and promotion.discount_percent > percent
+        ):
             percent = promotion.discount_percent
     return percent
 
@@ -64,7 +73,9 @@ async def best_percent(db: AsyncSession, product_id: int) -> int:
     return percent_for(product, await active_promotions(db))
 
 
-async def drop_promotions_without_products(db: AsyncSession, product_id: int) -> None:
+async def drop_promotions_without_products(
+    db: AsyncSession, product_id: int
+) -> None:
     # Если товар был последним в группе, удаляется и акция
     query = (
         select(Promotion)
@@ -99,17 +110,24 @@ def sale_percent_column(promotions: list[Promotion]):
             catalog = max(catalog, promotion.discount_percent)
         elif promotion.category_id is not None and not linked:
             current = by_category.get(promotion.category_id, 0)
-            by_category[promotion.category_id] = max(current, promotion.discount_percent)
+            by_category[promotion.category_id] = max(
+                current, promotion.discount_percent
+            )
         elif promotion.category_id is None and linked:
             for product_id in linked:
                 current = by_product.get(product_id, 0)
-                by_product[product_id] = max(current, promotion.discount_percent)
+                by_product[product_id] = max(
+                    current, promotion.discount_percent
+                )
     percent = literal(catalog)
     if by_category:
         percent = _larger(
             percent,
             case(
-                *[(Product.category_id == category_id, value) for category_id, value in by_category.items()],
+                *[
+                    (Product.category_id == category_id, value)
+                    for category_id, value in by_category.items()
+                ],
                 else_=0,
             ),
         )
@@ -120,7 +138,10 @@ def sale_percent_column(promotions: list[Promotion]):
         percent = _larger(
             percent,
             case(
-                *[(Product.id.in_(ids), value) for value, ids in grouped.items()],
+                *[
+                    (Product.id.in_(ids), value)
+                    for value, ids in grouped.items()
+                ],
                 else_=0,
             ),
         )
