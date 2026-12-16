@@ -40,3 +40,7 @@ class Product(Base):
         back_populates="product",
         cascade="all, delete-orphan",
     )
+    cart_items: Mapped[list["CartItem"]] = relationship(
+        back_populates="product",
+        cascade="all, delete-orphan",
+    )
