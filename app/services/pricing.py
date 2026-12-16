@@ -92,8 +92,7 @@ def _larger(left, right):
     return case((left >= right, left), else_=right)
 
 
-def sale_price_column(promotions: list[Promotion]):
-    # Диапазон в каталоге считается по этой цене
+def sale_percent_column(promotions: list[Promotion]):
     catalog = 0
     by_category: dict[int, int] = {}
     by_product: dict[int, int] = {}
@@ -128,6 +127,13 @@ def sale_price_column(promotions: list[Promotion]):
                 else_=0,
             ),
         )
+    return percent
+
+
+def sale_price_column(promotions: list[Promotion], percent=None):
+    # Диапазон и сортировка каталога считаются по этой цене
+    if percent is None:
+        percent = sale_percent_column(promotions)
     return func.round(Product.price * (100 - percent) / literal(100.0), 2)
 
 

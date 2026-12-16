@@ -1,8 +1,20 @@
 """Категория и товар"""
 
 from decimal import Decimal
+from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class SortField(str, Enum):
+    PRICE = "price"
+    DISCOUNT = "discount"
+    RATING = "rating"
+
+
+class SortDirection(str, Enum):
+    ASC = "asc"
+    DESC = "desc"
 
 
 class CategoryIn(BaseModel):

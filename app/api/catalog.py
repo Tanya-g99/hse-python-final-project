@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, nulls_last, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -22,6 +22,8 @@ from app.schemas.catalog import (
     ProductOut,
     ProductPage,
     ProductUpdate,
+    SortDirection,
+    SortField,
 )
 from app.api.views import remember_view
 from app.services.pricing import (
@@ -29,6 +31,7 @@ from app.services.pricing import (
     best_percent,
     drop_promotions_without_products,
     percent_for,
+    sale_percent_column,
     sale_price_column,
 )
 
@@ -171,17 +174,20 @@ async def list_products(
     price_min: Decimal | None = Query(default=None, gt=0),
     price_max: Decimal | None = Query(default=None, gt=0),
     rating_min: float | None = Query(default=None, ge=1, le=5),
+    sort: SortField | None = None,
+    direction: SortDirection = SortDirection.ASC,
     page: int = Query(default=1, ge=1),
     size: int = Query(default=10, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
 ) -> ProductPage:
     promotions = await active_promotions(db)
+    percent = sale_percent_column(promotions)
+    sale = sale_price_column(promotions, percent)
     filters = []
     if category_id is not None:
         filters.append(Product.category_id == category_id)
     if price_min is not None or price_max is not None:
         # Диапазон цены считается уже со скидкой
-        sale = sale_price_column(promotions)
         if price_min is not None:
             filters.append(sale >= price_min)
         if price_max is not None:
@@ -191,11 +197,23 @@ async def list_products(
         # Без отзывов среднее пустое, такой товар в фильтр не попадает
         filters.append(rating >= rating_min)
     total = await db.scalar(select(func.count()).select_from(Product).where(*filters))
+    if sort is None:
+        order = [Product.id]
+    elif sort == SortField.PRICE:
+        column = sale.asc() if direction == SortDirection.ASC else sale.desc()
+        order = [column, Product.id]
+    elif sort == SortField.DISCOUNT:
+        column = percent.asc() if direction == SortDirection.ASC else percent.desc()
+        order = [column, Product.id]
+    else:
+        # Без отзывов среднее пустое, такие товары в конце
+        column = rating.asc() if direction == SortDirection.ASC else rating.desc()
+        order = [nulls_last(column), Product.id]
     rows = await db.execute(
         select(Product, rating)
         .where(*filters)
         .options(selectinload(Product.category))
-        .order_by(Product.id)
+        .order_by(*order)
         .offset((page - 1) * size)
         .limit(size)
     )
