@@ -244,4 +244,12 @@ async def delete_product(
 ) -> None:
     product = await _product_or_404(product_id, db)
     await db.delete(product)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Товар уже есть в заказе
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Товар есть в заказе",
+        ) from None
