@@ -12,7 +12,6 @@ from app.models.catalog import Product
 from app.models.order import Order, OrderItem
 from app.models.user import User, UserRole
 from app.schemas.order import OrderIn, OrderItemOut, OrderOut, OrderPage
-from app.services.events import publish_event
 from app.services.pricing import active_promotions, percent_for, sale_price
 
 router = APIRouter(prefix="/orders", tags=["orders"])
@@ -140,7 +139,6 @@ async def create_order(
         )
         await db.delete(item)
     await db.commit()
-    await publish_event("order_created", {"order_id": order.id})
 
     saved = await db.scalar(
         select(Order)

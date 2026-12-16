@@ -7,14 +7,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.api.catalog import _product_out, _rating_subquery
 from app.api.deps import require_admin
 from app.db.session import get_db
 from app.models.catalog import Category, Product
 from app.models.promotion import Promotion, PromotionProduct
 from app.models.user import User
+from app.schemas.catalog import ProductOut
 from app.schemas.promotion import PromotionIn, PromotionOut, PromotionUpdate
-from app.services.events import publish_event
-from app.services.pricing import remaining_seconds
+from app.services.events import clear_start_timer, promotion_has_started, remember_promotion
+from app.services.pricing import active_promotions, percent_for, remaining_seconds
 
 router = APIRouter(prefix="/promotions", tags=["promotions"])
 
@@ -100,6 +102,28 @@ async def read_promotion(promotion_id: int, db: AsyncSession = Depends(get_db)) 
     return _out(await _promotion_or_404(promotion_id, db))
 
 
+@router.get("/{promotion_id}/products", response_model=list[ProductOut])
+async def list_promotion_products(
+    promotion_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> list[ProductOut]:
+    # Читает любой запрос
+    promotion = await _promotion_or_404(promotion_id, db)
+    linked = [item.product_id for item in promotion.products]
+    query = select(Product, _rating_subquery()).options(selectinload(Product.category))
+    if promotion.category_id is not None:
+        # Товары категории, в том числе добавленные после акции
+        query = query.where(Product.category_id == promotion.category_id)
+    elif linked:
+        query = query.where(Product.id.in_(linked))
+    rows = await db.execute(query.order_by(Product.id))
+    promotions = await active_promotions(db)
+    return [
+        _product_out(product, score, percent_for(product, promotions))
+        for product, score in rows
+    ]
+
+
 @router.post("", response_model=PromotionOut, status_code=status.HTTP_201_CREATED)
 async def create_promotion(
     body: PromotionIn,
@@ -123,8 +147,9 @@ async def create_promotion(
     _replace_products(promotion, body.product_ids)
     db.add(promotion)
     await db.commit()
-    await publish_event("promotion_created", {"promotion_id": promotion.id})
-    return _out(await _promotion_or_404(promotion.id, db))
+    saved = await _promotion_or_404(promotion.id, db)
+    await remember_promotion(saved, was_started=False)
+    return _out(saved)
 
 
 @router.patch("/{promotion_id}", response_model=PromotionOut)
@@ -136,6 +161,7 @@ async def update_promotion(
     _: User = Depends(require_admin),
 ) -> PromotionOut | Response:
     promotion = await _promotion_or_404(promotion_id, db)
+    was_started = promotion_has_started(promotion)
     # Меняем только присланные поля
     changes = body.model_dump(exclude_unset=True)
     current_ids = [item.product_id for item in promotion.products]
@@ -159,6 +185,7 @@ async def update_promotion(
         _still_running(new_starts, new_duration)
     if new_category is None and not new_products and not was_catalog:
         # Пустая акция не становится скидкой на весь каталог
+        await clear_start_timer(promotion_id)
         await db.delete(promotion)
         await db.commit()
         return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -169,7 +196,9 @@ async def update_promotion(
         # Список товаров заменяется целиком
         _replace_products(promotion, new_products)
     await db.commit()
-    return _out(await _promotion_or_404(promotion.id, db))
+    saved = await _promotion_or_404(promotion.id, db)
+    await remember_promotion(saved, was_started)
+    return _out(saved)
 
 
 @router.delete("/{promotion_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -180,5 +209,6 @@ async def delete_promotion(
     _: User = Depends(require_admin),
 ) -> None:
     promotion = await _promotion_or_404(promotion_id, db)
+    await clear_start_timer(promotion_id)
     await db.delete(promotion)
     await db.commit()

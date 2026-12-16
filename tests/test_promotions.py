@@ -320,6 +320,54 @@ def test_deleting_category_deletes_its_promotion(client, headers):
     assert client.delete(f"/categories/{category['id']}", headers=admin).status_code == 204
     assert client.get(f"/promotions/{created['id']}").status_code == 404
 
+def test_guest_reads_products_of_category_promotion(client, headers):
+    admin, dry_id, cream, serum, lipstick = _shop(client, headers)
+    created = _promotion(client, admin, category_id=dry_id, discount_percent=20).json()
+    later = client.post(
+        "/products",
+        json={
+            "category_id": dry_id,
+            "name": "Тоник",
+            "description": "Тоник для лица",
+            "price": "10.00",
+            "stock_quantity": 3,
+        },
+        headers=admin,
+    ).json()
+
+    response = client.get(f"/promotions/{created['id']}/products")
+
+    assert response.status_code == 200
+    names = [item["name"] for item in response.json()]
+    assert names == ["Крем", "Сыворотка", "Тоник"]
+    assert lipstick["name"] not in names
+    assert response.json()[0]["discount_percent"] == 20
+    assert {item["id"] for item in response.json()} == {cream["id"], serum["id"], later["id"]}
+
+def test_group_promotion_returns_only_listed_products(client, headers):
+    admin, _, cream, serum, _ = _shop(client, headers)
+    created = _promotion(client, admin, product_ids=[cream["id"]]).json()
+
+    response = client.get(f"/promotions/{created['id']}/products")
+
+    assert response.status_code == 200
+    assert [item["name"] for item in response.json()] == ["Крем"]
+    assert serum["name"] not in [item["name"] for item in response.json()]
+
+def test_catalog_promotion_returns_all_products(client, headers):
+    admin, _, cream, serum, lipstick = _shop(client, headers)
+    created = _promotion(client, admin).json()
+
+    response = client.get(f"/promotions/{created['id']}/products")
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()] == [cream["id"], serum["id"], lipstick["id"]]
+
+def test_missing_promotion_products_are_not_found(client):
+    response = client.get("/promotions/999/products")
+
+    assert response.status_code == 404
+
 def test_admin_deletes_promotion(client, headers):
     admin = headers("admin", "admin12345")
     created = _promotion(client, admin).json()

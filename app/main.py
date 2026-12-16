@@ -7,6 +7,7 @@ from app.api.router import api_router
 from app.core.config import get_settings
 from app.db.migrate import upgrade_database
 from app.db.session import dispose_engine, init_engine
+from app.services.events import restore_start_timers, start_listener
 from app.services.users import ensure_admin
 
 
@@ -16,7 +17,13 @@ async def lifespan(app: FastAPI):
     await asyncio.to_thread(upgrade_database)
     init_engine(get_settings().database_url)
     await ensure_admin()
+    stop = asyncio.Event()
+    listener = start_listener(stop)
+    await restore_start_timers()
     yield
+    stop.set()
+    listener.cancel()
+    await asyncio.gather(listener, return_exceptions=True)
     await dispose_engine()
 
 
