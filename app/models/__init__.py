@@ -6,6 +6,7 @@ from app.models.order import Order, OrderItem
 from app.models.promotion import Promotion, PromotionProduct
 from app.models.review import Review
 from app.models.user import User, UserRole
+from app.models.view import ProductView
 
 __all__ = [
     "CartItem",
@@ -13,6 +14,7 @@ __all__ = [
     "Order",
     "OrderItem",
     "Product",
+    "ProductView",
     "Promotion",
     "PromotionProduct",
     "Review",

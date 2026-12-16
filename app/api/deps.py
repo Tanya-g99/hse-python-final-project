@@ -39,6 +39,16 @@ async def get_current_user(
     return user
 
 
+async def get_optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+) -> User | None:
+    # Без заголовка это гость, карточка всё равно открыта
+    if credentials is None:
+        return None
+    return await get_current_user(credentials, db)
+
+
 async def require_admin(user: User = Depends(get_current_user)) -> User:
     # 403, не 401: токен верный, но роль не администратор
     if user.role != UserRole.ADMIN:

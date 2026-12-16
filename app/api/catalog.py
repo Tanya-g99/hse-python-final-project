@@ -8,11 +8,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import require_admin
+from app.api.deps import get_optional_user, require_admin
 from app.db.session import get_db
 from app.models.catalog import Category, Product
 from app.models.review import Review
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.schemas.catalog import (
     CategoryIn,
     CategoryOut,
@@ -23,6 +23,7 @@ from app.schemas.catalog import (
     ProductPage,
     ProductUpdate,
 )
+from app.api.views import remember_view
 from app.services.pricing import (
     active_promotions,
     best_percent,
@@ -210,8 +211,16 @@ async def list_products(
 
 
 @router.get("/products/{product_id}", response_model=ProductOut)
-async def read_product(product_id: int, db: AsyncSession = Depends(get_db)) -> ProductOut:
+async def read_product(
+    product_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+) -> ProductOut:
     product = await _product_or_404(product_id, db)
+    if user is not None and user.role == UserRole.USER:
+        # Покупатель открывает карточку, просмотр пишется в историю
+        await remember_view(db, user.id, product.id)
+        product = await _product_or_404(product_id, db)
     return _product_out(
         product,
         await _product_rating(product.id, db),
