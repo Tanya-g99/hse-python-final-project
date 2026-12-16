@@ -103,6 +103,8 @@ async def create_order(
     if not rows:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Корзина пуста")
     for item in rows:
+        if item.product.stock_quantity is None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Товар снят с продажи")
         if item.product.stock_quantity < item.quantity:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Не хватает товара")
 

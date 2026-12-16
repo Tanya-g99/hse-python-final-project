@@ -289,6 +289,43 @@ def test_products_sorted_by_rating_puts_empty_last(client):
     assert _names(client, sort="rating", direction="asc") == ["Помада", "Крем", "Сыворотка"]
 
 
+def test_zero_stock_goes_last_and_removed_is_hidden(client):
+    headers = _admin(client)
+    category = client.post("/categories", json={"name": "Сухая кожа"}, headers=headers).json()
+    cream = client.post(
+        "/products",
+        json=_product(category["id"], "Крем", "5.00", stock=0),
+        headers=headers,
+    ).json()
+    client.post(
+        "/products",
+        json=_product(category["id"], "Сыворотка", "30.00", stock=2),
+        headers=headers,
+    )
+    lipstick = client.post(
+        "/products",
+        json=_product(category["id"], "Помада", "1.00", stock=1),
+        headers=headers,
+    ).json()
+    ivan = _ivan(client)
+    client.post("/cart", json={"product_id": lipstick["id"], "quantity": 1}, headers=ivan)
+    ordered = client.post(
+        "/orders",
+        json={"phone": "89991234567", "address": "Москва"},
+        headers=ivan,
+    )
+    assert ordered.status_code == 201
+    assert client.delete(f"/products/{lipstick['id']}", headers=headers).status_code == 204
+
+    assert _names(client, sort="price") == ["Сыворотка", "Крем"]
+    assert _names(client) == ["Сыворотка", "Крем"]
+    admin_names = [item["name"] for item in client.get("/products", headers=headers).json()["items"]]
+    assert admin_names == ["Сыворотка", "Крем", "Помада"]
+    assert client.get(f"/products/{cream['id']}").json()["stock_quantity"] == 0
+    assert client.get(f"/products/{lipstick['id']}").status_code == 404
+    assert client.get(f"/products/{lipstick['id']}", headers=headers).json()["stock_quantity"] is None
+
+
 def test_unknown_sort_rejected(client):
     response = client.get("/products", params={"sort": "name"})
 

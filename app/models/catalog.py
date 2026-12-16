@@ -37,7 +37,8 @@ class Product(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
-    stock_quantity: Mapped[int] = mapped_column(nullable=False, default=0)
+    # Пусто, если товар снят с продажи
+    stock_quantity: Mapped[int | None] = mapped_column(nullable=True, default=0)
 
     category: Mapped[Category] = relationship(back_populates="products")
     reviews: Mapped[list["Review"]] = relationship(

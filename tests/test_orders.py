@@ -123,19 +123,43 @@ def test_other_user_cannot_read_order(client):
     assert own.json()["total"] == 1
 
 
-def test_cannot_delete_product_in_order(client):
-    admin, product_id = _cream(client)
+def test_ordered_product_stays_with_empty_stock(client):
+    admin, product_id = _cream(client, stock=2)
     ivan = _register(client, "Иван", "Иванов", "ivan")
+    anna = _register(client, "Анна", "Андреева", "anna")
     client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=ivan)
     client.post(
         "/orders",
         json={"phone": "89991234567", "address": "Москва"},
         headers=ivan,
     )
+    client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=anna)
 
     response = client.delete(f"/products/{product_id}", headers=admin)
 
-    assert response.status_code == 409
+    assert response.status_code == 204
+    assert client.get(f"/products/{product_id}").status_code == 404
+    assert client.get(f"/products/{product_id}", headers=ivan).status_code == 404
+    card = client.get(f"/products/{product_id}", headers=admin)
+    assert card.status_code == 200
+    assert card.json()["stock_quantity"] is None
+    listed = client.get("/products").json()
+    assert product_id not in [item["id"] for item in listed["items"]]
+    admin_list = client.get("/products", headers=admin).json()
+    assert product_id in [item["id"] for item in admin_list["items"]]
+    own = client.get("/orders", headers=ivan).json()
+    assert own["items"][0]["items"][0]["name"] == "Крем"
+    assert client.get("/cart", headers=anna).json()["total"] == 0
+    refused = client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=anna)
+    assert refused.status_code == 409
+    restored = client.patch(
+        f"/products/{product_id}",
+        json={"stock_quantity": 2},
+        headers=admin,
+    )
+    assert restored.status_code == 200
+    assert client.get(f"/products/{product_id}").status_code == 200
+    assert client.get("/products").json()["total"] == 1
 
 
 def test_phone_with_spaces(client):
