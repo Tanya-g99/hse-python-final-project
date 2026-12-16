@@ -1,13 +1,14 @@
 """Заказы"""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.cart import CartItem
+from app.models.catalog import Product
 from app.models.order import Order, OrderItem
 from app.models.user import User, UserRole
 from app.schemas.order import OrderIn, OrderItemOut, OrderOut, OrderPage
@@ -103,10 +104,25 @@ async def create_order(
     if not rows:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Корзина пуста")
     for item in rows:
-        if item.product.stock_quantity is None:
+        product_id = item.product_id
+        quantity = item.quantity
+        # Остаток уменьшается, только если его ещё хватает
+        result = await db.execute(
+            update(Product)
+            .where(
+                Product.id == product_id,
+                Product.stock_quantity.is_not(None),
+                Product.stock_quantity >= quantity,
+            )
+            .values(stock_quantity=Product.stock_quantity - quantity)
+        )
+        if result.rowcount == 1:
+            continue
+        await db.rollback()
+        product = await db.get(Product, product_id)
+        if product is None or product.stock_quantity is None:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Товар снят с продажи")
-        if item.product.stock_quantity < item.quantity:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Не хватает товара")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Не хватает товара")
 
     order = Order(user_id=user.id, phone=body.phone, address=body.address)
     db.add(order)
@@ -124,7 +140,6 @@ async def create_order(
                 ),
             )
         )
-        item.product.stock_quantity -= item.quantity
         await db.delete(item)
     await db.commit()
     await publish_event("order_created", {"order_id": order.id})

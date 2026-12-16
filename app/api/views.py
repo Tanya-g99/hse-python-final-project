@@ -15,7 +15,7 @@ from app.schemas.view import ProductViewOut
 
 router = APIRouter(prefix="/views", tags=["views"])
 
-KEEP_VIEWS = 10
+KEEP_VIEWS = 20
 
 
 def _buyer(user: User) -> None:

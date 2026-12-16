@@ -95,11 +95,11 @@ def test_owner_clears_history(client, headers, register):
     assert client.delete("/views", headers=ivan).status_code == 204
     assert client.get("/views", headers=ivan).json() == []
 
-def test_only_last_ten_products_are_kept(client, headers, register):
+def test_only_last_twenty_products_are_kept(client, headers, register):
     admin, product_id = _cream(client, headers)
     category_id = client.get(f"/products/{product_id}").json()["category_id"]
     ids = [product_id]
-    for number in range(10):
+    for number in range(20):
         created = client.post(
             "/products",
             json={
@@ -118,6 +118,6 @@ def test_only_last_ten_products_are_kept(client, headers, register):
 
     rows = client.get("/views", headers=ivan).json()
     seen = [row["product_id"] for row in rows]
-    assert len(rows) == 10
+    assert len(rows) == 20
     assert ids[0] not in seen
     assert seen[0] == ids[-1]

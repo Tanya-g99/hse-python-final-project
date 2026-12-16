@@ -18,7 +18,7 @@ class Order(Base):
     __table_args__ = (
         # В базе только +7 и десять цифр
         CheckConstraint(
-            "length(phone) = 12 AND phone GLOB '+7[0-9]*'",
+            "length(phone) = 12 AND phone GLOB '+7[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'",
             name="check_orders_phone",
         ),
     )

@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 def _cream(client, headers, stock=1, price="10.50"):
@@ -147,3 +149,33 @@ def test_phone_with_spaces(client, headers, register):
     )
 
     assert response.status_code == 422
+
+
+def test_phone_check_requires_ten_digits(client, database_path):
+    connection = sqlite3.connect(database_path)
+    try:
+        connection.execute(
+            """
+            INSERT INTO users (first_name, last_name, login, password_hash, role)
+            VALUES ('Иван', 'Иванов', 'ivan', 'hash', 'user')
+            """
+        )
+        user_id = connection.execute("SELECT id FROM users WHERE login = 'ivan'").fetchone()[0]
+        connection.execute(
+            """
+            INSERT INTO orders (user_id, phone, address, created_at)
+            VALUES (?, '+79161234567', 'Москва', '2026-12-16 12:00:00')
+            """,
+            (user_id,),
+        )
+        with pytest.raises(sqlite3.IntegrityError) as error:
+            connection.execute(
+                """
+                INSERT INTO orders (user_id, phone, address, created_at)
+                VALUES (?, '+71abcdefgh', 'Москва', '2026-12-16 12:00:00')
+                """,
+                (user_id,),
+            )
+        assert "check_orders_phone" in str(error.value)
+    finally:
+        connection.close()
