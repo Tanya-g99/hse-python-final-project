@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 
@@ -115,6 +117,96 @@ def test_admin_creates_catalog_promotion(client):
     assert 0 < body["remaining_seconds"] <= 3600
     assert client.get("/promotions").json()[0]["id"] == body["id"]
     assert client.get(f"/promotions/{body['id']}").status_code == 200
+
+
+def test_admin_creates_category_product_and_list(client):
+    admin, dry_id, cream, _, lipstick = _shop(client)
+
+    category = _promotion(client, admin, name="На сухую кожу", category_id=dry_id)
+    one = _promotion(client, admin, name="На крем", product_ids=[cream["id"]])
+    several = _promotion(
+        client,
+        admin,
+        name="На крем и помаду",
+        product_ids=[cream["id"], lipstick["id"]],
+    )
+
+    assert category.status_code == 201
+    assert category.json()["category_id"] == dry_id
+    assert category.json()["product_ids"] == []
+    assert one.status_code == 201
+    assert one.json()["category_id"] is None
+    assert one.json()["product_ids"] == [cream["id"]]
+    assert several.status_code == 201
+    assert several.json()["product_ids"] == [cream["id"], lipstick["id"]]
+
+
+def test_only_admin_updates_promotion(client):
+    admin = _headers(client, "admin", "admin12345")
+    ivan = _register(client, "Иван", "Иванов", "ivan")
+    created = _promotion(client, admin).json()
+
+    assert client.patch(
+        f"/promotions/{created['id']}",
+        json={"name": "Чужая правка"},
+        headers=ivan,
+    ).status_code == 403
+    assert client.patch(
+        f"/promotions/{created['id']}",
+        json={"name": "Без токена"},
+    ).status_code == 401
+
+    updated = client.patch(
+        f"/promotions/{created['id']}",
+        json={"name": "Летняя скидка", "discount_percent": 15},
+        headers=admin,
+    )
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Летняя скидка"
+    assert updated.json()["discount_percent"] == 15
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"discount_percent": 0},
+        {"discount_percent": 101},
+        {"duration_seconds": 0},
+        {"name": ""},
+    ],
+)
+def test_invalid_promotion_update(client, payload):
+    admin = _headers(client, "admin", "admin12345")
+    created = _promotion(client, admin).json()
+
+    response = client.patch(f"/promotions/{created['id']}", json=payload, headers=admin)
+
+    assert response.status_code == 422
+    saved = client.get(f"/promotions/{created['id']}").json()
+    assert saved["name"] == "Весенняя скидка"
+    assert saved["discount_percent"] == 10
+
+
+def test_finished_promotion_rejected_past_start_allowed(client):
+    admin = _headers(client, "admin", "admin12345")
+    yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+
+    finished = _promotion(
+        client,
+        admin,
+        starts_at=yesterday,
+        duration_seconds=60,
+    )
+    assert finished.status_code == 422
+
+    running = _promotion(
+        client,
+        admin,
+        name="Уже идёт",
+        starts_at=yesterday,
+        duration_seconds=3 * 24 * 3600,
+    )
+    assert running.status_code == 201
 
 
 def test_category_and_product_list_rejected(client):
@@ -253,6 +345,19 @@ def test_card_without_promotion_has_zero_discount(client):
     _, _, cream, _, _ = _shop(client)
 
     assert client.get(f"/products/{cream['id']}").json()["discount_percent"] == 0
+
+
+def test_deleting_category_deletes_its_promotion(client):
+    admin = _headers(client, "admin", "admin12345")
+    category = client.post(
+        "/categories",
+        json={"name": "Жирная кожа"},
+        headers=admin,
+    ).json()
+    created = _promotion(client, admin, category_id=category["id"]).json()
+
+    assert client.delete(f"/categories/{category['id']}", headers=admin).status_code == 204
+    assert client.get(f"/promotions/{created['id']}").status_code == 404
 
 
 def test_admin_deletes_promotion(client):

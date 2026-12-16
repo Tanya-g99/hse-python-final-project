@@ -101,6 +101,35 @@ def test_cart_sum(client):
     assert body["sum"] == "41.00"
 
 
+def test_cart_price_follows_catalog_and_promotion(client):
+    admin = _headers(client, "admin", "admin12345")
+    _, cream_id, _ = _products(client)
+    ivan = _register(client, "Иван", "Иванов", "ivan")
+    client.post("/cart", json={"product_id": cream_id, "quantity": 1}, headers=ivan)
+
+    assert client.get("/cart", headers=ivan).json()["sum"] == "10.50"
+
+    client.patch(f"/products/{cream_id}", json={"price": "20.00"}, headers=admin)
+    assert client.get("/cart", headers=ivan).json()["sum"] == "20.00"
+
+    created = client.post(
+        "/promotions",
+        json={
+            "name": "На крем",
+            "description": "Половина цены",
+            "discount_percent": 50,
+            "duration_seconds": 3600,
+            "product_ids": [cream_id],
+        },
+        headers=admin,
+    )
+    assert created.status_code == 201
+    assert client.get("/cart", headers=ivan).json()["sum"] == "10.00"
+
+    assert client.delete(f"/promotions/{created.json()['id']}", headers=admin).status_code == 204
+    assert client.get("/cart", headers=ivan).json()["sum"] == "20.00"
+
+
 def test_cart_without_token(client):
     response = client.get("/cart")
 

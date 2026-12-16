@@ -126,6 +126,82 @@ def test_reviews_are_public(client):
     assert response.json()[0]["text"] == "Хороший крем"
 
 
+def test_reviews_open_to_buyer_and_admin(client):
+    product_id = _cream(client)
+    ivan = _register(client, "Иван", "Иванов", "ivan")
+    admin = _headers(client, "admin", "admin12345")
+    client.post(
+        f"/products/{product_id}/reviews",
+        json={"text": "Хороший крем", "rating": 5},
+        headers=ivan,
+    )
+
+    assert client.get(f"/products/{product_id}/reviews", headers=ivan).status_code == 200
+    assert client.get(f"/products/{product_id}/reviews", headers=admin).status_code == 200
+
+
+def test_author_edits_text_and_rating(client):
+    product_id = _cream(client)
+    ivan = _register(client, "Иван", "Иванов", "ivan")
+    review = client.post(
+        f"/products/{product_id}/reviews",
+        json={"text": "Хороший крем", "rating": 5},
+        headers=ivan,
+    ).json()
+
+    text_only = client.patch(
+        f"/reviews/{review['id']}",
+        json={"text": "Отличный крем"},
+        headers=ivan,
+    )
+    assert text_only.status_code == 200
+    assert text_only.json()["text"] == "Отличный крем"
+    assert text_only.json()["rating"] == 5
+
+    rating_only = client.patch(
+        f"/reviews/{review['id']}",
+        json={"rating": 4},
+        headers=ivan,
+    )
+    assert rating_only.status_code == 200
+    assert rating_only.json()["text"] == "Отличный крем"
+    assert rating_only.json()["rating"] == 4
+
+    both = client.patch(
+        f"/reviews/{review['id']}",
+        json={"text": "Средний крем", "rating": 3},
+        headers=ivan,
+    )
+    assert both.status_code == 200
+    assert both.json()["text"] == "Средний крем"
+    assert both.json()["rating"] == 3
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"text": ""},
+        {"rating": 0},
+        {"rating": 6},
+    ],
+)
+def test_invalid_review_edit(client, payload):
+    product_id = _cream(client)
+    ivan = _register(client, "Иван", "Иванов", "ivan")
+    review = client.post(
+        f"/products/{product_id}/reviews",
+        json={"text": "Хороший крем", "rating": 5},
+        headers=ivan,
+    ).json()
+
+    response = client.patch(f"/reviews/{review['id']}", json=payload, headers=ivan)
+
+    assert response.status_code == 422
+    saved = client.get(f"/products/{product_id}/reviews").json()[0]
+    assert saved["text"] == "Хороший крем"
+    assert saved["rating"] == 5
+
+
 def test_second_review_same_product(client):
     product_id = _cream(client)
     ivan = _register(client, "Иван", "Иванов", "ivan")

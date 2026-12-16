@@ -190,6 +190,21 @@ def test_update_product_changes_only_sent_fields(client):
     assert body["stock_quantity"] == 3
 
 
+def test_update_product_unknown_category(client):
+    headers = _admin(client)
+    category = client.post("/categories", json={"name": "Сухая кожа"}, headers=headers).json()
+    created = client.post("/products", json=_product(category["id"]), headers=headers).json()
+
+    response = client.patch(
+        f"/products/{created['id']}",
+        json={"category_id": 999},
+        headers=headers,
+    )
+
+    assert response.status_code == 404
+    assert client.get(f"/products/{created['id']}").json()["category_id"] == category["id"]
+
+
 def test_delete_category_with_products(client):
     headers = _admin(client)
     category = client.post("/categories", json={"name": "Сухая кожа"}, headers=headers).json()
