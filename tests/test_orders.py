@@ -1,26 +1,7 @@
 import pytest
 
-
-def _headers(client, login, password):
-    tokens = client.post("/auth/login", json={"login": login, "password": password})
-    return {"Authorization": f"Bearer {tokens.json()['access_token']}"}
-
-
-def _register(client, first_name, last_name, login):
-    client.post(
-        "/auth/register",
-        json={
-            "first_name": first_name,
-            "last_name": last_name,
-            "login": login,
-            "password": "password1",
-        },
-    )
-    return _headers(client, login, "password1")
-
-
-def _cream(client, stock=1, price="10.50"):
-    admin = _headers(client, "admin", "admin12345")
+def _cream(client, headers, stock=1, price="10.50"):
+    admin = headers("admin", "admin12345")
     category = client.post("/categories", json={"name": "Сухая кожа"}, headers=admin).json()
     product = client.post(
         "/products",
@@ -35,10 +16,9 @@ def _cream(client, stock=1, price="10.50"):
     ).json()
     return admin, product["id"]
 
-
-def test_order_from_cart(client):
-    admin, product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_order_from_cart(client, headers, register):
+    admin, product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=ivan)
 
     response = client.post(
@@ -59,10 +39,9 @@ def test_order_from_cart(client):
     saved = client.get(f"/orders/{body['id']}", headers=ivan)
     assert saved.json()["items"][0]["unit_price"] == "10.50"
 
-
-def test_not_enough_stock(client):
-    _, product_id = _cream(client, stock=1)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_not_enough_stock(client, headers, register):
+    _, product_id = _cream(client, headers, stock=1)
+    _, ivan = register("Иван", "Иванов", "ivan")
     client.post("/cart", json={"product_id": product_id, "quantity": 2}, headers=ivan)
 
     response = client.post(
@@ -75,9 +54,8 @@ def test_not_enough_stock(client):
     assert client.get(f"/products/{product_id}").json()["stock_quantity"] == 1
     assert client.get("/cart", headers=ivan).json()["total"] == 1
 
-
-def test_empty_cart(client):
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_empty_cart(client, register):
+    _, ivan = register("Иван", "Иванов", "ivan")
 
     response = client.post(
         "/orders",
@@ -87,15 +65,13 @@ def test_empty_cart(client):
 
     assert response.status_code == 409
 
-
 def test_order_without_token(client):
     response = client.post("/orders", json={"phone": "89991234567", "address": "Москва"})
 
     assert response.status_code == 401
 
-
-def test_admin_cannot_order(client):
-    admin = _headers(client, "admin", "admin12345")
+def test_admin_cannot_order(client, headers):
+    admin = headers("admin", "admin12345")
 
     response = client.post(
         "/orders",
@@ -105,11 +81,10 @@ def test_admin_cannot_order(client):
 
     assert response.status_code == 403
 
-
-def test_other_user_cannot_read_order(client):
-    _, product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
-    anna = _register(client, "Анна", "Андреева", "anna")
+def test_other_user_cannot_read_order(client, headers, register):
+    _, product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
+    _, anna = register("Анна", "Андреева", "anna")
     client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=ivan)
     order = client.post(
         "/orders",
@@ -122,11 +97,10 @@ def test_other_user_cannot_read_order(client):
     assert own.status_code == 200
     assert own.json()["total"] == 1
 
-
-def test_ordered_product_stays_with_empty_stock(client):
-    admin, product_id = _cream(client, stock=2)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
-    anna = _register(client, "Анна", "Андреева", "anna")
+def test_ordered_product_stays_with_empty_stock(client, headers, register):
+    admin, product_id = _cream(client, headers, stock=2)
+    _, ivan = register("Иван", "Иванов", "ivan")
+    _, anna = register("Анна", "Андреева", "anna")
     client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=ivan)
     client.post(
         "/orders",
@@ -161,10 +135,9 @@ def test_ordered_product_stays_with_empty_stock(client):
     assert client.get(f"/products/{product_id}").status_code == 200
     assert client.get("/products").json()["total"] == 1
 
-
-def test_phone_with_spaces(client):
-    _, product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_phone_with_spaces(client, headers, register):
+    _, product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=ivan)
 
     response = client.post(

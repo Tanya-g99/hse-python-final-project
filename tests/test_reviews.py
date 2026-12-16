@@ -1,26 +1,7 @@
 import pytest
 
-
-def _headers(client, login, password):
-    tokens = client.post("/auth/login", json={"login": login, "password": password})
-    return {"Authorization": f"Bearer {tokens.json()['access_token']}"}
-
-
-def _register(client, first_name, last_name, login):
-    client.post(
-        "/auth/register",
-        json={
-            "first_name": first_name,
-            "last_name": last_name,
-            "login": login,
-            "password": "password1",
-        },
-    )
-    return _headers(client, login, "password1")
-
-
-def _cream(client):
-    admin = _headers(client, "admin", "admin12345")
+def _cream(client, headers):
+    admin = headers("admin", "admin12345")
     category = client.post(
         "/categories",
         json={"name": "Сухая кожа"},
@@ -39,7 +20,6 @@ def _cream(client):
     ).json()
     return product["id"]
 
-
 def _buy(client, headers, product_id):
     client.post("/cart", json={"product_id": product_id, "quantity": 1}, headers=headers)
     response = client.post(
@@ -49,10 +29,9 @@ def _buy(client, headers, product_id):
     )
     assert response.status_code == 201
 
-
-def test_review_requires_purchase(client):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_review_requires_purchase(client, headers, register):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
 
     response = client.post(
         f"/products/{product_id}/reviews",
@@ -65,10 +44,9 @@ def test_review_requires_purchase(client):
         "allowed": False
     }
 
-
-def test_review_allowed_after_purchase(client):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_review_allowed_after_purchase(client, headers, register):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     _buy(client, ivan, product_id)
 
     assert client.get(f"/products/{product_id}/reviews/allowed").json() == {"allowed": False}
@@ -85,10 +63,9 @@ def test_review_allowed_after_purchase(client):
         "allowed": False
     }
 
-
-def test_user_creates_review(client):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_user_creates_review(client, headers, register):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     _buy(client, ivan, product_id)
 
     response = client.post(
@@ -104,10 +81,9 @@ def test_user_creates_review(client):
     assert body["first_name"] == "Иван"
     assert body["last_name"] == "Иванов"
 
-
-def test_review_without_text(client):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_review_without_text(client, headers, register):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     _buy(client, ivan, product_id)
 
     response = client.post(
@@ -120,10 +96,9 @@ def test_review_without_text(client):
     assert response.json()["text"] is None
     assert response.json()["rating"] == 4
 
-
-def test_empty_text_rejected(client):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_empty_text_rejected(client, headers, register):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
 
     response = client.post(
         f"/products/{product_id}/reviews",
@@ -133,11 +108,10 @@ def test_empty_text_rejected(client):
 
     assert response.status_code == 422
 
-
 @pytest.mark.parametrize("rating", [0, 6])
-def test_rating_out_of_range(client, rating):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_rating_out_of_range(client, headers, register, rating):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
 
     response = client.post(
         f"/products/{product_id}/reviews",
@@ -147,9 +121,8 @@ def test_rating_out_of_range(client, rating):
 
     assert response.status_code == 422
 
-
-def test_create_review_without_token(client):
-    product_id = _cream(client)
+def test_create_review_without_token(client, headers):
+    product_id = _cream(client, headers)
 
     response = client.post(
         f"/products/{product_id}/reviews",
@@ -158,10 +131,9 @@ def test_create_review_without_token(client):
 
     assert response.status_code == 401
 
-
-def test_reviews_are_public(client):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_reviews_are_public(client, headers, register):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     _buy(client, ivan, product_id)
     client.post(
         f"/products/{product_id}/reviews",
@@ -174,12 +146,11 @@ def test_reviews_are_public(client):
     assert response.status_code == 200
     assert response.json()[0]["text"] == "Хороший крем"
 
-
-def test_reviews_open_to_buyer_and_admin(client):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_reviews_open_to_buyer_and_admin(client, headers, register):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     _buy(client, ivan, product_id)
-    admin = _headers(client, "admin", "admin12345")
+    admin = headers("admin", "admin12345")
     client.post(
         f"/products/{product_id}/reviews",
         json={"text": "Хороший крем", "rating": 5},
@@ -189,10 +160,9 @@ def test_reviews_open_to_buyer_and_admin(client):
     assert client.get(f"/products/{product_id}/reviews", headers=ivan).status_code == 200
     assert client.get(f"/products/{product_id}/reviews", headers=admin).status_code == 200
 
-
-def test_author_edits_text_and_rating(client):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_author_edits_text_and_rating(client, headers, register):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     _buy(client, ivan, product_id)
     review = client.post(
         f"/products/{product_id}/reviews",
@@ -227,7 +197,6 @@ def test_author_edits_text_and_rating(client):
     assert both.json()["text"] == "Средний крем"
     assert both.json()["rating"] == 3
 
-
 @pytest.mark.parametrize(
     "payload",
     [
@@ -236,9 +205,9 @@ def test_author_edits_text_and_rating(client):
         {"rating": 6},
     ],
 )
-def test_invalid_review_edit(client, payload):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_invalid_review_edit(client, headers, register, payload):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     _buy(client, ivan, product_id)
     review = client.post(
         f"/products/{product_id}/reviews",
@@ -253,10 +222,9 @@ def test_invalid_review_edit(client, payload):
     assert saved["text"] == "Хороший крем"
     assert saved["rating"] == 5
 
-
-def test_second_review_same_product(client):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_second_review_same_product(client, headers, register):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     _buy(client, ivan, product_id)
     first = client.post(
         f"/products/{product_id}/reviews",
@@ -273,11 +241,10 @@ def test_second_review_same_product(client):
 
     assert again.status_code == 409
 
-
-def test_only_author_updates_and_deletes(client):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
-    anna = _register(client, "Анна", "Андреева", "anna")
+def test_only_author_updates_and_deletes(client, headers, register):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
+    _, anna = register("Анна", "Андреева", "anna")
     _buy(client, ivan, product_id)
     review = client.post(
         f"/products/{product_id}/reviews",
@@ -305,11 +272,10 @@ def test_only_author_updates_and_deletes(client):
     assert client.delete(f"/reviews/{review['id']}", headers=ivan).status_code == 204
     assert client.get(f"/products/{product_id}/reviews").json() == []
 
-
-def test_product_rating_is_average(client):
-    product_id = _cream(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
-    anna = _register(client, "Анна", "Андреева", "anna")
+def test_product_rating_is_average(client, headers, register):
+    product_id = _cream(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
+    _, anna = register("Анна", "Андреева", "anna")
     _buy(client, ivan, product_id)
     _buy(client, anna, product_id)
     client.post(
@@ -331,9 +297,8 @@ def test_product_rating_is_average(client):
     dropped = client.get("/products", params={"rating_min": 5})
     assert dropped.json()["total"] == 0
 
-
-def test_product_without_reviews_skipped_by_rating_filter(client):
-    product_id = _cream(client)
+def test_product_without_reviews_skipped_by_rating_filter(client, headers):
+    product_id = _cream(client, headers)
 
     assert client.get(f"/products/{product_id}").json()["rating"] is None
     assert client.get("/products").json()["total"] == 1

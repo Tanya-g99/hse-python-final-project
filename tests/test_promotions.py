@@ -2,27 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-
-def _headers(client, login, password):
-    tokens = client.post("/auth/login", json={"login": login, "password": password})
-    return {"Authorization": f"Bearer {tokens.json()['access_token']}"}
-
-
-def _register(client, first_name, last_name, login):
-    client.post(
-        "/auth/register",
-        json={
-            "first_name": first_name,
-            "last_name": last_name,
-            "login": login,
-            "password": "password1",
-        },
-    )
-    return _headers(client, login, "password1")
-
-
-def _shop(client):
-    admin = _headers(client, "admin", "admin12345")
+def _shop(client, headers):
+    admin = headers("admin", "admin12345")
     dry = client.post("/categories", json={"name": "Сухая кожа"}, headers=admin).json()
     makeup = client.post(
         "/categories",
@@ -64,7 +45,6 @@ def _shop(client):
     ).json()
     return admin, dry["id"], cream, serum, lipstick
 
-
 def _promotion(client, headers, **extra):
     body = {
         "name": "Весенняя скидка",
@@ -75,13 +55,11 @@ def _promotion(client, headers, **extra):
     body.update(extra)
     return client.post("/promotions", json=body, headers=headers)
 
-
 def test_guest_reads_promotion_list(client):
     response = client.get("/promotions")
 
     assert response.status_code == 200
     assert response.json() == []
-
 
 def test_create_requires_token(client):
     response = client.post(
@@ -96,17 +74,15 @@ def test_create_requires_token(client):
 
     assert response.status_code == 401
 
-
-def test_buyer_cannot_create_promotion(client):
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_buyer_cannot_create_promotion(client, register):
+    _, ivan = register("Иван", "Иванов", "ivan")
 
     response = _promotion(client, ivan)
 
     assert response.status_code == 403
 
-
-def test_admin_creates_catalog_promotion(client):
-    admin = _headers(client, "admin", "admin12345")
+def test_admin_creates_catalog_promotion(client, headers):
+    admin = headers("admin", "admin12345")
 
     response = _promotion(client, admin)
 
@@ -118,9 +94,8 @@ def test_admin_creates_catalog_promotion(client):
     assert client.get("/promotions").json()[0]["id"] == body["id"]
     assert client.get(f"/promotions/{body['id']}").status_code == 200
 
-
-def test_admin_creates_category_product_and_list(client):
-    admin, dry_id, cream, _, lipstick = _shop(client)
+def test_admin_creates_category_product_and_list(client, headers):
+    admin, dry_id, cream, _, lipstick = _shop(client, headers)
 
     category = _promotion(client, admin, name="На сухую кожу", category_id=dry_id)
     one = _promotion(client, admin, name="На крем", product_ids=[cream["id"]])
@@ -140,10 +115,9 @@ def test_admin_creates_category_product_and_list(client):
     assert several.status_code == 201
     assert several.json()["product_ids"] == [cream["id"], lipstick["id"]]
 
-
-def test_only_admin_updates_promotion(client):
-    admin = _headers(client, "admin", "admin12345")
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_only_admin_updates_promotion(client, headers, register):
+    admin = headers("admin", "admin12345")
+    _, ivan = register("Иван", "Иванов", "ivan")
     created = _promotion(client, admin).json()
 
     assert client.patch(
@@ -165,7 +139,6 @@ def test_only_admin_updates_promotion(client):
     assert updated.json()["name"] == "Летняя скидка"
     assert updated.json()["discount_percent"] == 15
 
-
 @pytest.mark.parametrize(
     "payload",
     [
@@ -175,8 +148,8 @@ def test_only_admin_updates_promotion(client):
         {"name": ""},
     ],
 )
-def test_invalid_promotion_update(client, payload):
-    admin = _headers(client, "admin", "admin12345")
+def test_invalid_promotion_update(client, headers, payload):
+    admin = headers("admin", "admin12345")
     created = _promotion(client, admin).json()
 
     response = client.patch(f"/promotions/{created['id']}", json=payload, headers=admin)
@@ -186,9 +159,8 @@ def test_invalid_promotion_update(client, payload):
     assert saved["name"] == "Весенняя скидка"
     assert saved["discount_percent"] == 10
 
-
-def test_finished_promotion_rejected_past_start_allowed(client):
-    admin = _headers(client, "admin", "admin12345")
+def test_finished_promotion_rejected_past_start_allowed(client, headers):
+    admin = headers("admin", "admin12345")
     yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
 
     finished = _promotion(
@@ -208,9 +180,8 @@ def test_finished_promotion_rejected_past_start_allowed(client):
     )
     assert running.status_code == 201
 
-
-def test_category_and_product_list_rejected(client):
-    admin, dry_id, cream, _, _ = _shop(client)
+def test_category_and_product_list_rejected(client, headers):
+    admin, dry_id, cream, _, _ = _shop(client, headers)
 
     response = _promotion(
         client,
@@ -221,9 +192,8 @@ def test_category_and_product_list_rejected(client):
 
     assert response.status_code == 422
 
-
-def test_larger_percent_wins(client):
-    admin, dry_id, cream, serum, lipstick = _shop(client)
+def test_larger_percent_wins(client, headers, register):
+    admin, dry_id, cream, serum, lipstick = _shop(client, headers)
     _promotion(client, admin, name="На каталог", discount_percent=10)
     _promotion(
         client,
@@ -244,7 +214,7 @@ def test_larger_percent_wins(client):
     assert client.get(f"/products/{serum['id']}").json()["discount_percent"] == 20
     assert client.get(f"/products/{lipstick['id']}").json()["discount_percent"] == 30
 
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+    _, ivan = register("Иван", "Иванов", "ivan")
     line = client.post(
         "/cart",
         json={"product_id": cream["id"], "quantity": 1},
@@ -253,9 +223,8 @@ def test_larger_percent_wins(client):
     assert line.status_code == 201
     assert line.json()["price"] == "7.00"
 
-
-def test_price_filter_uses_sale_price(client):
-    admin, _, cream, _, lipstick = _shop(client)
+def test_price_filter_uses_sale_price(client, headers):
+    admin, _, cream, _, lipstick = _shop(client, headers)
     _promotion(
         client,
         admin,
@@ -274,9 +243,8 @@ def test_price_filter_uses_sale_price(client):
     assert "Крем" not in names
     assert "Помада" in names
 
-
-def test_clearing_category_deletes_promotion(client):
-    admin, dry_id, _, _, _ = _shop(client)
+def test_clearing_category_deletes_promotion(client, headers):
+    admin, dry_id, _, _, _ = _shop(client, headers)
     created = _promotion(client, admin, category_id=dry_id).json()
 
     response = client.patch(
@@ -288,9 +256,8 @@ def test_clearing_category_deletes_promotion(client):
     assert response.status_code == 204
     assert client.get(f"/promotions/{created['id']}").status_code == 404
 
-
-def test_last_product_deletes_group_promotion(client):
-    admin, _, cream, _, lipstick = _shop(client)
+def test_last_product_deletes_group_promotion(client, headers):
+    admin, _, cream, _, lipstick = _shop(client, headers)
     only = _promotion(client, admin, name="Только помада", product_ids=[lipstick["id"]]).json()
     pair = _promotion(
         client,
@@ -307,48 +274,42 @@ def test_last_product_deletes_group_promotion(client):
     assert left.status_code == 200
     assert left.json()["product_ids"] == [cream["id"]]
 
-
-def test_category_promotion_stays_when_product_deleted(client):
-    admin, dry_id, _, serum, _ = _shop(client)
+def test_category_promotion_stays_when_product_deleted(client, headers):
+    admin, dry_id, _, serum, _ = _shop(client, headers)
     created = _promotion(client, admin, category_id=dry_id).json()
 
     assert client.delete(f"/products/{serum['id']}", headers=admin).status_code == 204
     assert client.get(f"/promotions/{created['id']}").json()["category_id"] == dry_id
 
-
 @pytest.mark.parametrize("percent", [0, 101])
-def test_percent_out_of_range(client, percent):
-    admin = _headers(client, "admin", "admin12345")
+def test_percent_out_of_range(client, headers, percent):
+    admin = headers("admin", "admin12345")
 
     response = _promotion(client, admin, discount_percent=percent)
 
     assert response.status_code == 422
 
-
-def test_duplicate_product_in_list(client):
-    admin, _, cream, _, _ = _shop(client)
+def test_duplicate_product_in_list(client, headers):
+    admin, _, cream, _, _ = _shop(client, headers)
 
     response = _promotion(client, admin, product_ids=[cream["id"], cream["id"]])
 
     assert response.status_code == 422
 
-
-def test_unknown_product(client):
-    admin = _headers(client, "admin", "admin12345")
+def test_unknown_product(client, headers):
+    admin = headers("admin", "admin12345")
 
     response = _promotion(client, admin, product_ids=[999])
 
     assert response.status_code == 404
 
-
-def test_card_without_promotion_has_zero_discount(client):
-    _, _, cream, _, _ = _shop(client)
+def test_card_without_promotion_has_zero_discount(client, headers):
+    _, _, cream, _, _ = _shop(client, headers)
 
     assert client.get(f"/products/{cream['id']}").json()["discount_percent"] == 0
 
-
-def test_deleting_category_deletes_its_promotion(client):
-    admin = _headers(client, "admin", "admin12345")
+def test_deleting_category_deletes_its_promotion(client, headers):
+    admin = headers("admin", "admin12345")
     category = client.post(
         "/categories",
         json={"name": "Жирная кожа"},
@@ -359,9 +320,8 @@ def test_deleting_category_deletes_its_promotion(client):
     assert client.delete(f"/categories/{category['id']}", headers=admin).status_code == 204
     assert client.get(f"/promotions/{created['id']}").status_code == 404
 
-
-def test_admin_deletes_promotion(client):
-    admin = _headers(client, "admin", "admin12345")
+def test_admin_deletes_promotion(client, headers):
+    admin = headers("admin", "admin12345")
     created = _promotion(client, admin).json()
 
     response = client.delete(f"/promotions/{created['id']}", headers=admin)

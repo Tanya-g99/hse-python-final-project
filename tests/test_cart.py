@@ -1,26 +1,7 @@
 import pytest
 
-
-def _headers(client, login, password):
-    tokens = client.post("/auth/login", json={"login": login, "password": password})
-    return {"Authorization": f"Bearer {tokens.json()['access_token']}"}
-
-
-def _register(client, first_name, last_name, login):
-    client.post(
-        "/auth/register",
-        json={
-            "first_name": first_name,
-            "last_name": last_name,
-            "login": login,
-            "password": "password1",
-        },
-    )
-    return _headers(client, login, "password1")
-
-
-def _products(client):
-    admin = _headers(client, "admin", "admin12345")
+def _products(client, headers):
+    admin = headers("admin", "admin12345")
     dry = client.post("/categories", json={"name": "Сухая кожа"}, headers=admin).json()
     makeup = client.post(
         "/categories",
@@ -51,10 +32,9 @@ def _products(client):
     ).json()
     return dry["id"], cream["id"], lipstick["id"]
 
-
-def test_user_adds_to_cart(client):
-    _, cream_id, _ = _products(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_user_adds_to_cart(client, headers, register):
+    _, cream_id, _ = _products(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
 
     response = client.post(
         "/cart",
@@ -67,10 +47,9 @@ def test_user_adds_to_cart(client):
     assert response.json()["quantity"] == 2
     assert response.json()["line_sum"] == "21.00"
 
-
-def test_second_add_increases_quantity(client):
-    _, cream_id, _ = _products(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_second_add_increases_quantity(client, headers, register):
+    _, cream_id, _ = _products(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     first = client.post(
         "/cart",
         json={"product_id": cream_id, "quantity": 2},
@@ -86,10 +65,9 @@ def test_second_add_increases_quantity(client):
     assert second.json()["id"] == first["id"]
     assert second.json()["quantity"] == 3
 
-
-def test_cart_sum(client):
-    _, cream_id, lipstick_id = _products(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_cart_sum(client, headers, register):
+    _, cream_id, lipstick_id = _products(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     client.post("/cart", json={"product_id": cream_id, "quantity": 2}, headers=ivan)
     client.post("/cart", json={"product_id": lipstick_id, "quantity": 1}, headers=ivan)
 
@@ -100,11 +78,10 @@ def test_cart_sum(client):
     assert body["total"] == 2
     assert body["sum"] == "41.00"
 
-
-def test_cart_price_follows_catalog_and_promotion(client):
-    admin = _headers(client, "admin", "admin12345")
-    _, cream_id, _ = _products(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_cart_price_follows_catalog_and_promotion(client, headers, register):
+    admin = headers("admin", "admin12345")
+    _, cream_id, _ = _products(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     client.post("/cart", json={"product_id": cream_id, "quantity": 1}, headers=ivan)
 
     assert client.get("/cart", headers=ivan).json()["sum"] == "10.50"
@@ -129,33 +106,29 @@ def test_cart_price_follows_catalog_and_promotion(client):
     assert client.delete(f"/promotions/{created.json()['id']}", headers=admin).status_code == 204
     assert client.get("/cart", headers=ivan).json()["sum"] == "20.00"
 
-
 def test_cart_without_token(client):
     response = client.get("/cart")
 
     assert response.status_code == 401
 
-
-def test_admin_cannot_use_cart(client):
-    admin = _headers(client, "admin", "admin12345")
+def test_admin_cannot_use_cart(client, headers):
+    admin = headers("admin", "admin12345")
 
     response = client.get("/cart", headers=admin)
 
     assert response.status_code == 403
 
-
-def test_unknown_product(client):
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_unknown_product(client, register):
+    _, ivan = register("Иван", "Иванов", "ivan")
 
     response = client.post("/cart", json={"product_id": 999, "quantity": 1}, headers=ivan)
 
     assert response.status_code == 404
 
-
 @pytest.mark.parametrize("quantity", [0, -1])
-def test_quantity_must_be_positive(client, quantity):
-    _, cream_id, _ = _products(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_quantity_must_be_positive(client, headers, register, quantity):
+    _, cream_id, _ = _products(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
 
     response = client.post(
         "/cart",
@@ -165,10 +138,9 @@ def test_quantity_must_be_positive(client, quantity):
 
     assert response.status_code == 422
 
-
-def test_cart_filter_by_category(client):
-    dry_id, cream_id, lipstick_id = _products(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
+def test_cart_filter_by_category(client, headers, register):
+    dry_id, cream_id, lipstick_id = _products(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
     client.post("/cart", json={"product_id": cream_id, "quantity": 1}, headers=ivan)
     client.post("/cart", json={"product_id": lipstick_id, "quantity": 1}, headers=ivan)
 
@@ -180,11 +152,10 @@ def test_cart_filter_by_category(client):
     assert body["items"][0]["name"] == "Крем"
     assert body["sum"] == "10.50"
 
-
-def test_only_owner_updates_and_deletes(client):
-    _, cream_id, _ = _products(client)
-    ivan = _register(client, "Иван", "Иванов", "ivan")
-    anna = _register(client, "Анна", "Андреева", "anna")
+def test_only_owner_updates_and_deletes(client, headers, register):
+    _, cream_id, _ = _products(client, headers)
+    _, ivan = register("Иван", "Иванов", "ivan")
+    _, anna = register("Анна", "Андреева", "anna")
     item = client.post(
         "/cart",
         json={"product_id": cream_id, "quantity": 2},
